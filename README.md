@@ -58,6 +58,7 @@ Medals are also `CompBiocodable`. Bestowal codes the medal to the awardee perman
 - **Pawn strip**: same behavior on a live pawn. Locked medals snap back on.
 - **Outfit AI**: `ApparelScoreRaw` returns -10000 for medals so the optimizer never auto-equips one in place of clothing.
 - **CanWearTogether**: two medals never count as conflicting with each other; you can stack as many as you crafted.
+- **Forced removal**: if the game takes a locked medal off anyway (for example a colonist turning into a ghoul or shambler, or another mod stripping a patient), the medal drops to the ground intact, keeping its biocode, citation and award record. Losing or replacing a body part never removes a worn medal.
 
 ### Medal rendering on pawns
 
@@ -124,7 +125,7 @@ All medals add +0.1 PawnBeauty and weigh nearly nothing. Medals are not auto-sel
 
 ## For modders: building a medal pack
 
-A medal is just a `ThingDef` whose `thingClass` is `MedalMod.RocketMedal` (or a subclass), inheriting from one of the bundled abstract parents so it picks up the right layer, comps, ITab, and category. Optionally add a `RecipeDef` so colonists can craft it, and a `MedalExtension` so it grants honor or fiddles with traits at award time. No C# required. Ship the pack from any mod that loads after Rocket's Medals; just declare a dependency in your About.xml so the player loads them in the right order.
+A medal is just a `ThingDef` whose `thingClass` is `MedalMod.RocketMedal` (or a subclass), inheriting from one of the bundled abstract parents so it picks up the right layer, comps, ITab, and category. Optionally add a `RecipeDef` so colonists can craft it, and a `MedalExtension` so it grants honor or fiddles with traits at award time. No C# required. Ship the pack from any mod that loads after Rocket's Medals; just declare a dependency in your About.xml so the player loads them in the right order. XML-only packs work unchanged on both 1.6 and 1.7; list both in `supportedVersions`.
 
 ### Step 1: pick a tier and declare the medal
 
@@ -244,8 +245,9 @@ If you need behavior beyond what the def covers (a medal that ticks, periodicall
 
 ```
 About/                      Mod metadata; depends on Harmony.
-1.6/                         Frozen 1.6 release (net472 DLL and its defs).
-1.7/                         Current release, same layout as 1.6.
+LoadFolders.xml             Maps each game version to its folder.
+1.6/                        Frozen 1.6 release (net472 DLL and its defs); no longer built from source.
+1.7/                        Current release.
   Assemblies/               Shipped DLL.
   Defs/
     Category_Def.xml            ROCKET_Apparel_Medals category.
@@ -257,9 +259,9 @@ About/                      Mod metadata; depends on Harmony.
     Thought_Def.xml             Awardee/witness ceremony thoughts.
     Trait_Def.xml               ROCKET_Decorated trait at decorated/honored/exalted.
   Patches/                  Currently empty placeholder.
-Source/                      C# source (csproj + .cs files).
-Languages/English/Keyed/     Translatable strings.
-Textures/                    Medal textures, UI buttons, and catalog icons.
+Source/MedalMod/            C# source (csproj + .cs files).
+Languages/English/Keyed/    Translatable strings.
+Textures/                   Medal textures, UI buttons, and catalog icons.
 ```
 
 ## Building from source
