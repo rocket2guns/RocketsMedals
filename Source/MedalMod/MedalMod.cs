@@ -363,6 +363,7 @@ namespace MedalMod
 
             if (medal.Spawned) medal.DeSpawn();
             awardee.apparel.Wear(medal, false, false);
+            if (LockedMedals.KeepIfUnworn(medal, awardee)) return;
             medal.isLocked = MedalMod.Settings.LockMedalsUponAward;
             medal.awardedBy = presenter;
             medal.awardedTick = Find.TickManager.TicksGame;
@@ -661,9 +662,50 @@ namespace MedalMod
                 if (apparel.WornApparel.Contains(medal)) continue;
 
                 if (medal.Spawned) medal.DeSpawn();
-                apparel.Wear(medal, false, true);
+                Restoring = true;
+                try { apparel.Wear(medal, false, true); }
+                finally { Restoring = false; }
+                KeepIfUnworn(medal, apparel.pawn);
             }
         }
+
+        public static bool Restoring;
+
+        /// <summary>A medal vanilla refused to wear is in no container; without this it is lost on the next save.</summary>
+        public static bool KeepIfUnworn(RocketMedal medal, Pawn pawn)
+        {
+            if (medal.Destroyed || medal.Spawned || medal.holdingOwner != null) return false;
+            var map = pawn.MapHeld;
+            if (map == null || !GenPlace.TryPlaceThing(medal, pawn.PositionHeld, map, ThingPlaceMode.Near))
+                pawn.inventory?.innerContainer.TryAdd(medal);
+            return true;
+        }
+    }
+
+    /// <summary>Medals lock through isLocked, never vanilla's lockedApparel list, which is null for most pawns and makes vanilla Unlock throw mid-removal.</summary>
+    [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.Unlock))]
+    public static class PatchMedalUnlock
+    {
+        private static readonly AccessTools.FieldRef<Pawn_ApparelTracker, List<Apparel>> LockedRef =
+            AccessTools.FieldRefAccess<Pawn_ApparelTracker, List<Apparel>>("lockedApparel");
+
+        public static bool Prefix(Pawn_ApparelTracker __instance, Apparel apparel)
+        {
+            if (apparel is not RocketMedal) return true;
+            LockedRef(__instance)?.Remove(apparel);
+            return false;
+        }
+    }
+
+    /// <summary>Losing a body part re-checks worn apparel with HasPartsToWear and silently discards failures; the ceremony gate must not apply there.</summary>
+    [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.Notify_LostBodyPart))]
+    public static class PatchLostBodyPartKeepsMedals
+    {
+        public static bool Checking;
+
+        public static void Prefix() => Checking = true;
+
+        public static void Finalizer() => Checking = false;
     }
 
     [HarmonyPatch(typeof(Corpse), nameof(Corpse.Strip))]
@@ -705,6 +747,7 @@ namespace MedalMod
             if (!typeof(RocketMedal).IsAssignableFrom(apparel.thingClass)) return;
 
             if (RitualOutcomeEffectWorkerAwardMedal.ApplyingCeremonyAward) return;
+            if (LockedMedals.Restoring || PatchLostBodyPartKeepsMedals.Checking) return;
             if (PawnOwnsBiocodedMedalDef(p, apparel)) return;
 
             if (MedalMod.Settings.MedalsRequireCeremony && !MedalMod.CheckRitualStatus(p))
