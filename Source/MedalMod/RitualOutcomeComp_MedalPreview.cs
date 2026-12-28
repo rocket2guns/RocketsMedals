@@ -1,5 +1,4 @@
-﻿using System.Text;
-using HarmonyLib;
+﻿using HarmonyLib;
 using UnityEngine;
 
 namespace MedalMod;
@@ -31,32 +30,6 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
     {
         if (ritualTarget.Thing is not RocketMedal medal) return null;
 
-        var sb = new StringBuilder();
-
-        var statOffsets = medal.def.equippedStatOffsets;
-        if (statOffsets is { Count: > 0 })
-        {
-            foreach (var stat in statOffsets)
-            {
-                var sign = stat.value > 0 ? "+" : "";
-                sb.AppendLine($"{stat.stat.LabelCap}: {sign}{stat.stat.ValueToString(stat.value)}");
-            }
-        }
-
-        if (MedalMod.Settings.MedalDynamicTraits)
-        {
-            var ext = medal.def.GetModExtension<MedalExtension>();
-            if (ext != null)
-            {
-                if (ext.removesTraits is { Count: > 0 })
-                    foreach (var entry in ext.removesTraits)
-                        sb.AppendLine($"May remove {entry.Label.CapitalizeFirst()} ({entry.chance.ToStringPercent()})");
-                if (ext.addsTraits is { Count: > 0 })
-                    foreach (var entry in ext.addsTraits)
-                        sb.AppendLine($"May grant {entry.Label.CapitalizeFirst()} ({entry.chance.ToStringPercent()})");
-            }
-        }
-
         return new QualityFactor
         {
             label = medal.MedalLabel,
@@ -66,7 +39,7 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
             positive = true,
             present = true,
             noMiddleColumnInfo = false,
-            toolTip = sb.ToString().TrimEnd(),
+            toolTip = MedalDefText.For(medal.def).PreviewTooltip(MedalMod.Settings.MedalDynamicTraits),
             priority = 100f
         };
     }
@@ -74,6 +47,11 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
 
 public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 {
+    private int _attendees = -1;
+    private int _total = -1;
+    private string _count;
+    private string _qualityChange;
+
     public override bool Applies(LordJob_Ritual ritual) => true;
 
     public override bool DataRequired => false;
@@ -107,11 +85,26 @@ public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
         var ratio = total > 0 ? Mathf.Clamp01((float)attendees / total) : 0f;
         var contribution = ratio * 0.4f;
 
+        if (_count == null || _attendees != attendees || _total != total)
+        {
+            _attendees = attendees;
+            _total = total;
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
+            sb.Append(attendees);
+            sb.Append(" / ");
+            sb.Append(total);
+            _count = sb.ToString();
+            sb.Clear();
+            sb.Append('+');
+            sb.Append(contribution.ToStringPercent());
+            _qualityChange = sb.ToString();
+        }
+
         return new QualityFactor
         {
             label = "Attendance",
-            count = $"{attendees} / {total}",
-            qualityChange = $"+{contribution.ToStringPercent()}",
+            count = _count,
+            qualityChange = _qualityChange,
             quality = contribution,
             positive = ratio >= 0.25f,
             present = true,
@@ -123,6 +116,10 @@ public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 
 public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
 {
+    private float _impressiveness;
+    private string _roomLabel;
+    private string _qualityChange;
+
     public override bool Applies(LordJob_Ritual ritual) => true;
 
     public override bool DataRequired => false;
@@ -150,13 +147,30 @@ public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
         var roomScore = Mathf.Clamp01(impressiveness / 170f);
         var contribution = roomScore * 0.4f;
 
-        var roomLabel = impressiveness <= 0f ? "Outdoors" : $"{impressiveness:F0}";
+        if (_roomLabel == null || !_impressiveness.Equals(impressiveness))
+        {
+            _impressiveness = impressiveness;
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
+            if (impressiveness <= 0f)
+            {
+                _roomLabel = "Outdoors";
+            }
+            else
+            {
+                sb.Append(impressiveness, "F0");
+                _roomLabel = sb.ToString();
+                sb.Clear();
+            }
+            sb.Append('+');
+            sb.Append(contribution.ToStringPercent());
+            _qualityChange = sb.ToString();
+        }
 
         return new QualityFactor
         {
             label = "Venue",
-            count = roomLabel,
-            qualityChange = $"+{contribution.ToStringPercent()}",
+            count = _roomLabel,
+            qualityChange = _qualityChange,
             quality = contribution,
             positive = impressiveness >= 25f,
             present = true,
@@ -169,17 +183,18 @@ public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
 [HarmonyPatch(typeof(Dialog_BeginLordJob), nameof(Dialog_BeginLordJob.DoLeftColumn))]
 public static class PatchDrawMedalInRitual
 {
+    private static readonly AccessTools.FieldRef<Dialog_BeginRitual, TargetInfo> TargetRef =
+        AccessTools.FieldRefAccess<Dialog_BeginRitual, TargetInfo>("target");
+
     public static void Prefix(Dialog_BeginLordJob __instance, ref RectDivider layout)
     {
         if (__instance is not Dialog_BeginRitual ritual) return;
-        
-        var target = Traverse.Create(ritual).Field("target").GetValue<TargetInfo>();
-        if (target.Thing is not RocketMedal medal) return;
-        
+        if (TargetRef(ritual).Thing is not RocketMedal medal) return;
+
         var row = layout.NewRow(60f, marginOverride: 6f);
         var iconRect = new Rect(row.Rect.x, row.Rect.y, 50f, 50f);
         Widgets.ThingIcon(iconRect, medal);
-        
+
         var labelRect = new Rect(iconRect.xMax + 10f, row.Rect.y, row.Rect.width - 60f, 50f);
         Text.Anchor = TextAnchor.MiddleLeft;
         Text.Font = GameFont.Medium;
@@ -191,6 +206,11 @@ public static class PatchDrawMedalInRitual
 
 public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
 {
+    private const string CitationTooltipTail = "\"\n\n20% of ceremony quality. The citation adds weight and meaning to the award.";
+
+    private string _tooltipCitation;
+    private string _tooltip;
+
     public override bool Applies(LordJob_Ritual ritual) =>
         ritual?.selectedTarget.Thing is RocketMedal;
 
@@ -205,6 +225,19 @@ public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
     public override string GetDesc(LordJob_Ritual ritual = null, RitualOutcomeComp_Data data = null)
     {
         return "Citation";
+    }
+
+    private string CitationTooltip(string citation)
+    {
+        if (_tooltip != null && ReferenceEquals(_tooltipCitation, citation)) return _tooltip;
+        _tooltipCitation = citation;
+        var length = citation.Length + CitationTooltipTail.Length + 1;
+        var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+        sb.Append('"');
+        sb.Append(citation);
+        sb.Append(CitationTooltipTail);
+        _tooltip = sb.ToString();
+        return _tooltip;
     }
 
     public override QualityFactor GetQualityFactor(
@@ -226,8 +259,8 @@ public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
             quality = hasCitation ? 0.2f : 0f,
             positive = hasCitation,
             present = true,
-            toolTip = hasCitation 
-                ? $"\"{medal.citation}\"\n\n20% of ceremony quality. The citation adds weight and meaning to the award."
+            toolTip = hasCitation
+                ? CitationTooltip(medal.citation)
                 : "No citation written. You will be prompted during the ceremony, or write one before the ceremony for 20% bonus to ceremony quality.",
             priority = 30f
         };

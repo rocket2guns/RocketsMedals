@@ -1,7 +1,5 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
-using System.Text;
+﻿using System;
+using System.Collections.Generic;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -10,12 +8,17 @@ namespace MedalMod;
 
 public class Dialog_MedalCatalog : Window
 {
-    private Vector2 _scrollPosition;
-    private List<ThingDef> _medals;
-    private HashSet<ThingDef> _locked;
-    private Dictionary<ThingDef, List<ResearchProjectDef>> _missingResearch;
+    private static readonly Color HeaderLineColor = new(1f, 1f, 1f, 0.15f);
+    private static readonly Color LockedIconColor = new(0.5f, 0.5f, 0.5f, 1f);
+    private static readonly Color StatColor = new(0.5f, 0.8f, 0.5f);
+    private static readonly Color SeparatorColor = new(1f, 1f, 1f, 0.08f);
 
-    // Cached across dialog openings — defs and their textures are stable for the session
+    private Vector2 _scrollPosition;
+    private readonly List<ThingDef> _medals = new();
+    /// <summary>Locked defs and their tooltip, snapshotted when the dialog opens.</summary>
+    private readonly Dictionary<ThingDef, TaggedString> _lockedTips = new();
+
+    // Defs and their textures are stable for the session, so this outlives the dialog.
     private static readonly Dictionary<Texture, Texture2D> _grayscaleCache = new();
 
     private const float ICON_SIZE = 64f;
@@ -31,34 +34,59 @@ public class Dialog_MedalCatalog : Window
         absorbInputAroundWindow = false;
         forcePause = false;
 
-        _medals = DefDatabase<ThingDef>.AllDefs
-            .Where(d => d.thingClass != null && typeof(RocketMedal).IsAssignableFrom(d.thingClass))
-            .OrderBy(d => d.uiOrder)
-            .ThenBy(d => d.label)
-            .ToList();
-
-        _locked = new HashSet<ThingDef>();
-        _missingResearch = new Dictionary<ThingDef, List<ResearchProjectDef>>();
-        foreach (var def in _medals)
+        var allDefs = DefDatabase<ThingDef>.AllDefsListForReading;
+        for (var i = 0; i < allDefs.Count; i++)
         {
-            var missing = GetMissingResearch(def);
-            if (missing == null || missing.Count == 0) continue;
-            _locked.Add(def);
-            _missingResearch[def] = missing;
+            var def = allDefs[i];
+            if (def.thingClass == null || !typeof(RocketMedal).IsAssignableFrom(def.thingClass)) continue;
+            InsertSorted(def);
+        }
+
+        for (var i = 0; i < _medals.Count; i++)
+        {
+            var tip = LockedTip(_medals[i]);
+            if (tip != null) _lockedTips[_medals[i]] = tip.Value;
         }
     }
 
-    private static List<ResearchProjectDef> GetMissingResearch(ThingDef def)
+    /// <summary>Stable insertion, so defs with equal order and label keep their database order.</summary>
+    private void InsertSorted(ThingDef def)
     {
-        List<ResearchProjectDef> missing = null;
-        foreach (var recipe in DefDatabase<RecipeDef>.AllDefsListForReading)
+        var index = _medals.Count;
+        while (index > 0 && Compare(_medals[index - 1], def) > 0)
+            index--;
+        _medals.Insert(index, def);
+    }
+
+    private static int Compare(ThingDef a, ThingDef b)
+    {
+        var byOrder = a.uiOrder.CompareTo(b.uiOrder);
+        return byOrder != 0 ? byOrder : string.Compare(a.label, b.label, StringComparison.CurrentCulture);
+    }
+
+    private static TaggedString? LockedTip(ThingDef def)
+    {
+        var recipes = DefDatabase<RecipeDef>.AllDefsListForReading;
+        for (var i = 0; i < recipes.Count; i++)
         {
+            var recipe = recipes[i];
             if (recipe.ProducedThingDef != def) continue;
-            if (recipe.researchPrerequisites != null)
-                foreach (var r in recipe.researchPrerequisites)
-                    if (!r.IsFinished)
-                        (missing ??= new List<ResearchProjectDef>()).Add(r);
-            return missing;
+            if (recipe.researchPrerequisites == null) return null;
+
+            var length = 0;
+            foreach (var research in recipe.researchPrerequisites)
+                if (!research.IsFinished)
+                    length += (research.LabelCap.RawText?.Length ?? 0) + 2;
+            if (length == 0) return null;
+
+            var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+            foreach (var research in recipe.researchPrerequisites)
+            {
+                if (research.IsFinished) continue;
+                if (!sb.IsEmpty) sb.Append(", ");
+                sb.Append((string)research.LabelCap);
+            }
+            return "ROCKET_MedalLockedResearch".Translate(sb.ToString());
         }
         return null;
     }
@@ -97,28 +125,28 @@ public class Dialog_MedalCatalog : Window
 
     public override void DoWindowContents(Rect inRect)
     {
-        // Header
         Text.Font = GameFont.Medium;
         var headerRect = new Rect(inRect.x, inRect.y, inRect.width, 35f);
         Widgets.Label(headerRect, "ROCKET_MedalCatalog".Translate());
         Text.Font = GameFont.Small;
 
-        GUI.color = new Color(1f, 1f, 1f, 0.15f);
+        GUI.color = HeaderLineColor;
         Widgets.DrawLineHorizontal(inRect.x, headerRect.yMax + 2f, inRect.width);
         GUI.color = Color.white;
 
-        // Scroll area
         var listRect = new Rect(inRect.x, headerRect.yMax + 10f, inRect.width, inRect.height - headerRect.height - 10f);
         var viewWidth = listRect.width - 16f;
 
-        var totalHeight = _medals.Sum(d => GetRowHeight(d, viewWidth) + ROW_PADDING);
+        var totalHeight = 0f;
+        for (var i = 0; i < _medals.Count; i++)
+            totalHeight += GetRowHeight(_medals[i], viewWidth) + ROW_PADDING;
         var viewRect = new Rect(0f, 0f, viewWidth, totalHeight);
 
         Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
 
         var curY = 0f;
-        foreach (var def in _medals)
-            DrawMedalRow(def, viewWidth, ref curY);
+        for (var i = 0; i < _medals.Count; i++)
+            DrawMedalRow(_medals[i], viewWidth, ref curY);
 
         Widgets.EndScrollView();
     }
@@ -134,7 +162,7 @@ public class Dialog_MedalCatalog : Window
         Text.Font = GameFont.Tiny;
         height += Text.CalcHeight(def.description ?? "", textWidth) + 2f;
 
-        var statText = GetStatSummary(def);
+        var statText = MedalDefText.For(def).StatSummary;
         if (!statText.NullOrEmpty())
             height += Text.CalcHeight(statText, textWidth) + 2f;
 
@@ -149,20 +177,20 @@ public class Dialog_MedalCatalog : Window
 
     private void DrawMedalRow(ThingDef def, float width, ref float curY)
     {
+        var defText = MedalDefText.For(def);
         var rowHeight = GetRowHeight(def, width);
         var rowRect = new Rect(0f, curY, width, rowHeight);
 
         if (Mouse.IsOver(rowRect))
             Widgets.DrawHighlight(rowRect);
 
-        // Icon
         var iconRect = new Rect(ROW_PADDING, curY + (rowHeight - ICON_SIZE) / 2f, ICON_SIZE, ICON_SIZE);
-        if (_locked.Contains(def))
+        if (_lockedTips.TryGetValue(def, out var lockedTip))
         {
             var gray = GetGrayscale(def.uiIcon);
             if (gray != null)
             {
-                GUI.color = new Color(0.5f, 0.5f, 0.5f, 1f);
+                GUI.color = LockedIconColor;
                 GUI.DrawTexture(iconRect, gray);
                 GUI.color = Color.white;
             }
@@ -178,16 +206,7 @@ public class Dialog_MedalCatalog : Window
                 MedalTextures.LockedIcon);
             GUI.color = Color.white;
 
-            if (_missingResearch.TryGetValue(def, out var missing) && missing.Count > 0)
-            {
-                var sb = new StringBuilder();
-                for (var i = 0; i < missing.Count; i++)
-                {
-                    if (i > 0) sb.Append(", ");
-                    sb.Append(missing[i].LabelCap);
-                }
-                TooltipHandler.TipRegion(iconRect, "ROCKET_MedalLockedResearch".Translate(sb.ToString()));
-            }
+            TooltipHandler.TipRegion(iconRect, lockedTip);
         }
         else
         {
@@ -198,14 +217,12 @@ public class Dialog_MedalCatalog : Window
         var textWidth = width - ICON_SIZE - (ROW_PADDING * 3);
         var textY = curY + ROW_PADDING;
 
-        // Name
-        var nameValue = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(def.LabelCap);
+        var nameValue = defText.Title;
         Text.Font = GameFont.Small;
         var nameHeight = Text.CalcHeight(nameValue, textWidth);
         Widgets.Label(new Rect(textX, textY, textWidth, nameHeight), nameValue);
         textY += nameHeight + 2f;
 
-        // Description
         Text.Font = GameFont.Tiny;
         GUI.color = Color.gray;
         var desc = def.description ?? "";
@@ -214,7 +231,6 @@ public class Dialog_MedalCatalog : Window
         GUI.color = Color.white;
         textY += descHeight + 2f;
 
-        // Honor
         var ext = def.GetModExtension<MedalExtension>();
         var honor = ext?.honorAwarded ?? 0;
         if (ModsConfig.RoyaltyActive && honor > 0)
@@ -222,20 +238,18 @@ public class Dialog_MedalCatalog : Window
             GUI.color = Dialog_MedalAwarded.GoldColor;
             var iconSize = 14f;
             var gap = 4f;
-            var labelText = $"honor +{honor}";
             if (MedalTextures.HonorIcon != null)
                 GUI.DrawTexture(new Rect(textX, textY + 2f, iconSize, iconSize), MedalTextures.HonorIcon);
-            Widgets.Label(new Rect(textX + iconSize + gap, textY, textWidth - iconSize - gap, 18f), labelText);
+            Widgets.Label(new Rect(textX + iconSize + gap, textY, textWidth - iconSize - gap, 18f), HonorText.Label(honor));
             GUI.color = Color.white;
             textY += 18f + 2f;
         }
 
-        // Stat offsets
-        var statText = GetStatSummary(def);
+        var statText = defText.StatSummary;
         if (!statText.NullOrEmpty())
         {
             Text.Font = GameFont.Tiny;
-            GUI.color = new Color(0.5f, 0.8f, 0.5f);
+            GUI.color = StatColor;
             var statHeight = Text.CalcHeight(statText, textWidth);
             Widgets.Label(new Rect(textX, textY, textWidth, statHeight), statText);
             GUI.color = Color.white;
@@ -243,29 +257,10 @@ public class Dialog_MedalCatalog : Window
 
         Text.Font = GameFont.Small;
 
-        // Separator
-        GUI.color = new Color(1f, 1f, 1f, 0.08f);
+        GUI.color = SeparatorColor;
         Widgets.DrawLineHorizontal(0f, curY + rowHeight, width);
         GUI.color = Color.white;
 
         curY += rowHeight + ROW_PADDING;
-    }
-
-    private string GetStatSummary(ThingDef def)
-    {
-        var offsets = def.equippedStatOffsets;
-        if (offsets == null || offsets.Count == 0) return null;
-
-        var sb = new StringBuilder();
-        for (var i = 0; i < offsets.Count; i++)
-        {
-            if (i > 0) sb.Append(", ");
-            var val = offsets[i].value;
-            sb.Append(val >= 0 ? "+" : "");
-            sb.Append(offsets[i].stat.ValueToString(val));
-            sb.Append(' ');
-            sb.Append(offsets[i].stat.LabelCap);
-        }
-        return sb.ToString();
     }
 }
