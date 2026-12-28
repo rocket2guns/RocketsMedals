@@ -1,6 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using RimWorld;
@@ -15,14 +13,12 @@ namespace MedalMod
     [StaticConstructorOnStartup]
     public static class MedalTextures
     {
-        public static readonly Texture2D CitationIcon = 
-            ContentFinder<Texture2D>.Get("UI/ButtonCitation");
-        
+        public static readonly Texture2D CitationIcon = ContentFinder<Texture2D>.Get("UI/ButtonCitation");
         public static readonly Texture2D LockedIcon = ContentFinder<Texture2D>.Get("UI/Locked");
         public static readonly Texture2D UnlockedIcon = ContentFinder<Texture2D>.Get("UI/Unlocked");
         public static readonly Texture2D HonorIcon = ContentFinder<Texture2D>.Get("UI/Icons/RoyalFavor");
     }
-    
+
     public class MainButtonWorker_MedalCatalog : MainButtonWorker
     {
         public override bool Visible => MedalMod.Settings.ShowMedalCatalog;
@@ -32,7 +28,6 @@ namespace MedalMod
             Find.WindowStack.Add(new Dialog_MedalCatalog());
         }
     }
-    
 
     public class MedalDynamicTrait
     {
@@ -40,10 +35,7 @@ namespace MedalMod
         public int degree = 0;
         public float chance = 1.0f;
 
-        /// <summary>
-        /// Readable label for messages, pulling from the specific degree data.
-        /// Falls back to the def's label if the degree isn't found.
-        /// </summary>
+        /// <summary>Label of the specific degree, falling back to the defName when the degree is missing.</summary>
         public string Label
         {
             get
@@ -60,12 +52,11 @@ namespace MedalMod
         public List<MedalDynamicTrait> addsTraits;
         public List<MedalDynamicTrait> removesTraits;
     }
-    
+
     public class MedalMod : Mod
     {
         public static MedalModSettings Settings;
 
-        // Constructor runs when the mod is loaded
         public MedalMod(ModContentPack content) : base(content)
         {
             Settings = GetSettings<MedalModSettings>();
@@ -76,15 +67,29 @@ namespace MedalMod
         private enum SettingsTab { General, Display }
         private static SettingsTab currentTab = SettingsTab.General;
         private static readonly List<TabRecord> tabBuf = new();
+        private static TabRecord generalTab;
+        private static TabRecord displayTab;
+
+        private static float wornSizeScale;
+        private static string wornSizeLabel;
+        private static int displayedMedalsCount;
+        private static string displayedMedalsLabel;
 
         public override void DoSettingsWindowContents(Rect inRect)
         {
             const float tabBarHeight = 32f;
             var contentRect = new Rect(inRect.x, inRect.y + tabBarHeight, inRect.width, inRect.height - tabBarHeight);
 
-            tabBuf.Clear();
-            tabBuf.Add(new TabRecord("General", () => currentTab = SettingsTab.General, currentTab == SettingsTab.General));
-            tabBuf.Add(new TabRecord("Display", () => currentTab = SettingsTab.Display, currentTab == SettingsTab.Display));
+            // TabRecord loads textures in its static constructor, so the records cannot be built before the first draw.
+            if (generalTab == null)
+            {
+                generalTab = new TabRecord("General", () => currentTab = SettingsTab.General, false);
+                displayTab = new TabRecord("Display", () => currentTab = SettingsTab.Display, false);
+                tabBuf.Add(generalTab);
+                tabBuf.Add(displayTab);
+            }
+            generalTab.selected = currentTab is SettingsTab.General;
+            displayTab.selected = currentTab is SettingsTab.Display;
 
             Widgets.DrawMenuSection(contentRect);
             TabDrawer.DrawTabs(contentRect, tabBuf);
@@ -148,12 +153,34 @@ namespace MedalMod
             listing.GapLine();
             SubHeader(listing, "Worn Medals");
 
-            listing.Label($"Worn size: {Settings.MedalScale.ToStringPercent()}");
+            listing.Label(WornSizeLabel());
             Settings.MedalScale = listing.Slider(Settings.MedalScale, 0.1f, 2.0f);
-            listing.Label($"Displayed medals: {Settings.MaxDisplayedMedals.ToStringCached()}");
+            listing.Label(DisplayedMedalsLabel());
             listing.IntAdjuster(ref Settings.MaxDisplayedMedals, 1);
 
             listing.End();
+        }
+
+        private static string WornSizeLabel()
+        {
+            if (wornSizeLabel != null && wornSizeScale.Equals(Settings.MedalScale)) return wornSizeLabel;
+            wornSizeScale = Settings.MedalScale;
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
+            sb.Append("Worn size: ");
+            sb.Append(wornSizeScale.ToStringPercent());
+            wornSizeLabel = sb.ToString();
+            return wornSizeLabel;
+        }
+
+        private static string DisplayedMedalsLabel()
+        {
+            if (displayedMedalsLabel != null && displayedMedalsCount == Settings.MaxDisplayedMedals) return displayedMedalsLabel;
+            displayedMedalsCount = Settings.MaxDisplayedMedals;
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
+            sb.Append("Displayed medals: ");
+            sb.Append(displayedMedalsCount.ToStringCached());
+            displayedMedalsLabel = sb.ToString();
+            return displayedMedalsLabel;
         }
 
         private static void SubHeader(Listing_Standard listing, string text)
@@ -163,8 +190,7 @@ namespace MedalMod
             Text.Font = GameFont.Small;
             listing.Gap(4f);
         }
-        
-        
+
         public static bool CheckRitualStatus(Pawn pawn)
         {
             if (pawn.GetLord()?.LordJob is not LordJob_Ritual ritual) return false;
@@ -172,10 +198,9 @@ namespace MedalMod
             return role != null;
         }
     }
-    
+
     public class MedalModSettings : ModSettings
     {
-        // Default it to true so your intended behavior is the standard
         public bool MedalsRequireCeremony = true;
         public bool LockMedalsUponAward = true;
         public bool DrawMedalsOnPawns = true;
@@ -185,7 +210,6 @@ namespace MedalMod
         public int MaxDisplayedMedals = 9;
         public bool ShowMedalCatalog = true;
 
-        // This method saves and loads the setting
         public override void ExposeData()
         {
             base.ExposeData();
@@ -199,7 +223,6 @@ namespace MedalMod
             Scribe_Values.Look(ref ShowMedalCatalog, "ShowMedalCatalog", true);
         }
     }
-    
 
     public static class CeremonyQuality
     {
@@ -207,22 +230,15 @@ namespace MedalMod
         private const float RoomWeight = 0.4f;
         private const float CitationWeight = 0.2f;
 
-        /// <summary>
-        /// Returns a quality score from 0.0 to 1.0 based on attendance, room, and citation.
-        /// </summary>
+        /// <summary>Quality score from 0 to 1 weighted across attendance, room impressiveness and citation.</summary>
         public static float GetQualityScore(int attendees, int totalColonists, float roomImpressiveness, bool hasCitation)
         {
-            // Attendance: 0-1 based on ratio, capped at 1.0
             var attendanceRatio = totalColonists > 0
                 ? Mathf.Clamp01((float)attendees / totalColonists)
                 : 0f;
 
-            // Room impressiveness: mapped from 0-170 (max in vanilla) to 0-1
-            // Somewhat impressive (25) = ~0.15, Very impressive (50) = ~0.29
-            // Extremely impressive (85) = ~0.5, Unbelievably impressive (170) = 1.0
+            // 170 is vanilla's top impressiveness tier ("unbelievably impressive").
             var roomScore = Mathf.Clamp01(roomImpressiveness / 170f);
-
-            // Citation: binary
             var citationScore = hasCitation ? 1f : 0f;
 
             return (attendanceRatio * AttendanceWeight)
@@ -230,19 +246,16 @@ namespace MedalMod
                  + (citationScore * CitationWeight);
         }
 
-        /// <summary>
-        /// Returns 0-3 stage index from a quality score.
-        /// </summary>
+        /// <summary>Stage index 0-3 (poor, decent, grand, legendary), matching GetQualityLabel.</summary>
         public static int GetStageIndex(float qualityScore)
         {
-            if (qualityScore >= 0.8f) return 3;  // Legendary
-            if (qualityScore >= 0.5f) return 2;  // Grand
-            if (qualityScore >= 0.25f) return 1; // Decent
-            return 0;                             // Poor
+            if (qualityScore >= 0.8f) return 3;
+            if (qualityScore >= 0.5f) return 2;
+            if (qualityScore >= 0.25f) return 1;
+            return 0;
         }
 
-        // Convenience overload for backward compat
-        public static int GetStageIndex(int attendees, int totalColonists) => 
+        public static int GetStageIndex(int attendees, int totalColonists) =>
             GetStageIndex(GetQualityScore(attendees, totalColonists, 0f, false));
 
         public static string GetQualityLabel(int stageIndex) =>
@@ -254,9 +267,7 @@ namespace MedalMod
                 _ => "poor"
             };
 
-        /// <summary>
-        /// Gets room impressiveness at a target position. Returns 0 if outdoors.
-        /// </summary>
+        /// <summary>Room impressiveness at the target, 0 when outdoors.</summary>
         public static float GetRoomImpressiveness(TargetInfo target)
         {
             if (!target.HasThing && !target.Cell.IsValid) return 0f;
@@ -268,7 +279,22 @@ namespace MedalMod
             return room.GetStat(RoomStatDefOf.Impressiveness);
         }
     }
-    
+
+    /// <summary>Concatenates message parts on the stack, falling back to a heap buffer when the text would not fit.</summary>
+    public static class MedalMessages
+    {
+        public static string Join(string first, string second, string third, string fourth = null)
+        {
+            var length = (first?.Length ?? 0) + (second?.Length ?? 0) + (third?.Length ?? 0) + (fourth?.Length ?? 0);
+            var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+            sb.Append(first);
+            sb.Append(second);
+            sb.Append(third);
+            sb.Append(fourth);
+            return sb.ToString();
+        }
+    }
+
     public class RitualStageAction_StartBestowal : RitualStageAction
     {
         public override void Apply(LordJob_Ritual ritual)
@@ -280,10 +306,14 @@ namespace MedalMod
                 if (MedalMod.Settings.PromptForCitationDuringRitual)
                     if (ritual.selectedTarget.Thing is RocketMedal medal && medal.citation.NullOrEmpty())
                         Find.WindowStack.Add(new Dialog_WriteCitation(medal));
-                
+
                 Messages.Message(
-                    $"{leader.NameShortColored} has begun the official bestowal of a medal upon {awardee.NameShortColored}.", 
-                    leader, // This makes the message clickable to jump to the leader
+                    MedalMessages.Join(
+                        leader.NameShortColored.RawText,
+                        " has begun the official bestowal of a medal upon ",
+                        awardee.NameShortColored.RawText,
+                        "."),
+                    leader,
                     MessageTypeDefOf.PositiveEvent
                 );
             }
@@ -297,7 +327,7 @@ namespace MedalMod
         {
         }
     }
-    
+
     public class RitualOutcomeEffectWorkerAwardMedal : RitualOutcomeEffectWorker
     {
         [System.ThreadStatic]
@@ -333,6 +363,7 @@ namespace MedalMod
 
             if (medal.Spawned) medal.DeSpawn();
             awardee.apparel.Wear(medal, false, false);
+            if (LockedMedals.KeepIfUnworn(medal, awardee)) return;
             medal.isLocked = MedalMod.Settings.LockMedalsUponAward;
             medal.awardedBy = presenter;
             medal.awardedTick = Find.TickManager.TicksGame;
@@ -362,18 +393,22 @@ namespace MedalMod
                     pawn.needs?.mood?.thoughts.memories.TryGainMemory(spectatorThought);
                 }
             }
-            
+
             var ext = medal.def.GetModExtension<MedalExtension>();
-            if (ext is not null && ModsConfig.RoyaltyActive && Faction.OfEmpire != null) 
+            if (ext is not null && ModsConfig.RoyaltyActive && Faction.OfEmpire != null)
                 awardee.royalty.GainFavor(Faction.OfEmpire, ext.honorAwarded);
 
             if (MedalMod.Settings.MedalDynamicTraits)
             {
-                var medalCount = awardee.apparel.WornApparel.Count(a => a is RocketMedal);
+                var medalCount = 0;
+                var worn = awardee.apparel.WornApparel;
+                for (var i = 0; i < worn.Count; i++)
+                    if (worn[i] is RocketMedal)
+                        medalCount++;
+
                 var decoratedDef = DefDatabase<TraitDef>.GetNamedSilentFail("ROCKET_Decorated");
                 if (decoratedDef is not null)
                 {
-                    // Determine target degree based on medal count
                     var targetDegree = medalCount switch
                     {
                         >= MEDALS_EXHALTED => 2,
@@ -384,25 +419,13 @@ namespace MedalMod
                     if (targetDegree >= 0)
                     {
                         var existing = awardee.story.traits.GetTrait(decoratedDef);
-                        if (existing is null)
+                        if (existing is null || targetDegree > existing.Degree)
                         {
-                            // No decorated trait yet, grant it
+                            if (existing is not null) awardee.story.traits.RemoveTrait(existing);
                             awardee.story.traits.GainTrait(new Trait(decoratedDef, targetDegree));
                             var label = decoratedDef.DataAtDegree(targetDegree).label.CapitalizeFirst();
                             Messages.Message(
-                                $"{awardee.NameShortColored} is now considered {label}.",
-                                awardee,
-                                MessageTypeDefOf.PositiveEvent
-                            );
-                        }
-                        else if (targetDegree > existing.Degree)
-                        {
-                            // Already has the trait but at a lower tier, upgrade it
-                            awardee.story.traits.RemoveTrait(existing);
-                            awardee.story.traits.GainTrait(new Trait(decoratedDef, targetDegree));
-                            var label = decoratedDef.DataAtDegree(targetDegree).label.CapitalizeFirst();
-                            Messages.Message(
-                                $"{awardee.NameShortColored} is now considered {label}.",
+                                MedalMessages.Join(awardee.NameShortColored.RawText, " is now considered ", label, "."),
                                 awardee,
                                 MessageTypeDefOf.PositiveEvent
                             );
@@ -416,15 +439,16 @@ namespace MedalMod
                     {
                         if (!Rand.Chance(entry.chance)) continue;
 
-                        // Find the trait on the pawn that matches both def AND degree
-                        var existing = awardee.story.traits.allTraits
-                            .FirstOrDefault(t => t.def == entry.trait && t.Degree == entry.degree);
-
+                        var existing = FindTrait(awardee, entry);
                         if (existing == null) continue;
 
                         awardee.story.traits.RemoveTrait(existing);
                         Messages.Message(
-                            $"{awardee.NameShortColored} has overcome the {entry.Label} trait through distinguished service.",
+                            MedalMessages.Join(
+                                awardee.NameShortColored.RawText,
+                                " has overcome the ",
+                                entry.Label,
+                                " trait through distinguished service."),
                             awardee,
                             MessageTypeDefOf.PositiveEvent
                         );
@@ -436,20 +460,18 @@ namespace MedalMod
                     foreach (var entry in ext.addsTraits)
                     {
                         if (!Rand.Chance(entry.chance)) continue;
+                        if (FindTrait(awardee, entry) != null) continue;
 
-                        // Skip if pawn already has this exact trait+degree
-                        if (awardee.story.traits.allTraits
-                            .Any(t => t.def == entry.trait && t.Degree == entry.degree))
-                            continue;
-
-                        // Check for conflicts with existing traits
                         var newTrait = new Trait(entry.trait, entry.degree);
-                        if (awardee.story.traits.allTraits.Any(t => t.def.ConflictsWith(newTrait)))
-                            continue;
+                        if (ConflictsWithExisting(awardee, newTrait)) continue;
 
                         awardee.story.traits.GainTrait(newTrait);
                         Messages.Message(
-                            $"{awardee.NameShortColored} has gained the {entry.Label} trait through distinguished service.",
+                            MedalMessages.Join(
+                                awardee.NameShortColored.RawText,
+                                " has gained the ",
+                                entry.Label,
+                                " trait through distinguished service."),
                             awardee,
                             MessageTypeDefOf.PositiveEvent
                         );
@@ -457,21 +479,11 @@ namespace MedalMod
                 }
             }
 
-            var medalName = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(
-                GenLabel.ThingLabel(medal.def, medal.Stuff, 1));
-
-            var letterLabel = $"{medalName} Awarded";
-            var letterText = $"{awardee.NameFullColored} has been officially awarded a {medalName} " +
-                             $"by {presenter.NameFullColored}.\n\n" +
-                             $"The {qualityLabel} ceremony was attended by {attendees} colonists, " +
-                             $"and the deeds of {awardee.NameShortColored} have been recognized by the colony.";
-
-            if (!medal.citation.NullOrEmpty())
-                letterText += $"\n\nCitation: \"{medal.citation}\"";
+            var medalName = medal.MedalLabel;
 
             Find.LetterStack.ReceiveLetter(
-                label: letterLabel,
-                text: letterText,
+                label: MedalMessages.Join(medalName, " Awarded", null),
+                text: LetterText(medal, awardee, presenter, medalName, qualityLabel, attendees),
                 LetterDefOf.PositiveEvent,
                 lookTargets: awardee
             );
@@ -482,8 +494,60 @@ namespace MedalMod
 
             Find.WindowStack.Add(new Dialog_MedalAwarded(medal, awardee, presenter));
         }
+
+        private static Trait FindTrait(Pawn pawn, MedalDynamicTrait entry)
+        {
+            var traits = pawn.story.traits.allTraits;
+            for (var i = 0; i < traits.Count; i++)
+                if (traits[i].def == entry.trait && traits[i].Degree == entry.degree)
+                    return traits[i];
+            return null;
+        }
+
+        private static bool ConflictsWithExisting(Pawn pawn, Trait newTrait)
+        {
+            var traits = pawn.story.traits.allTraits;
+            for (var i = 0; i < traits.Count; i++)
+                if (traits[i].def.ConflictsWith(newTrait))
+                    return true;
+            return false;
+        }
+
+        private static string LetterText(RocketMedal medal, Pawn awardee, Pawn presenter, string medalName, string qualityLabel, int attendees)
+        {
+            var awardeeFull = awardee.NameFullColored.RawText;
+            var presenterFull = presenter.NameFullColored.RawText;
+            var awardeeShort = awardee.NameShortColored.RawText;
+            var citation = medal.citation;
+            var length = 256
+                + (awardeeFull?.Length ?? 0)
+                + (presenterFull?.Length ?? 0)
+                + (awardeeShort?.Length ?? 0)
+                + (medalName?.Length ?? 0)
+                + (citation?.Length ?? 0);
+            var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+            sb.Append(awardeeFull);
+            sb.Append(" has been officially awarded a ");
+            sb.Append(medalName);
+            sb.Append(" by ");
+            sb.Append(presenterFull);
+            sb.Append(".\n\nThe ");
+            sb.Append(qualityLabel);
+            sb.Append(" ceremony was attended by ");
+            sb.Append(attendees);
+            sb.Append(" colonists, and the deeds of ");
+            sb.Append(awardeeShort);
+            sb.Append(" have been recognized by the colony.");
+            if (!citation.NullOrEmpty())
+            {
+                sb.Append("\n\nCitation: \"");
+                sb.Append(citation);
+                sb.Append('"');
+            }
+            return sb.ToString();
+        }
     }
-    
+
     public class RitualRole_Presenter : RitualRoleColonist
     {
         public override bool AppliesToPawn(Pawn p, out string reason, TargetInfo selectedTarget, LordJob_Ritual ritual = null, RitualRoleAssignments assignments = null, Precept_Ritual precept = null, bool skipReason = false)
@@ -500,7 +564,7 @@ namespace MedalMod
             return false;
         }
     }
-    
+
     public class JobGiver_AwardSpeech : JobGiver_GiveSpeechFacingTarget
     {
         private static readonly AccessTools.FieldRef<InteractionDef, Texture2D> SymbolTexRef =
@@ -508,8 +572,7 @@ namespace MedalMod
 
         protected override Job TryGiveJob(Pawn pawn)
         {
-            LordJob_Ritual lordJob = pawn.GetLord()?.LordJob as LordJob_Ritual;
-            if (lordJob == null) return null;
+            if (pawn.GetLord()?.LordJob is not LordJob_Ritual lordJob) return null;
             lordJob.Ritual.outcomeEffect ??= DefDatabase<RitualOutcomeEffectDef>.GetNamedSilentFail("ROCKET_AwardMedalOutcome").GetInstance();
             lordJob.Ritual.outcomeEffect.compDatas ??= new();
             var awardee = lordJob.assignments.FirstAssignedPawn("awardee");
@@ -535,14 +598,13 @@ namespace MedalMod
     [HarmonyPatch]
     public static class PatchSpeechGrammar
     {
-// Cache the private fields once when the game loads
         private static readonly AccessTools.FieldRef<PlayLogEntry_InteractionWithMany, InteractionDef> IntDefRef =
             AccessTools.FieldRefAccess<PlayLogEntry_InteractionWithMany, InteractionDef>("intDef");
 
         private static readonly AccessTools.FieldRef<PlayLogEntry_InteractionWithMany, Pawn> InitiatorRef =
             AccessTools.FieldRefAccess<PlayLogEntry_InteractionWithMany, Pawn>("initiator");
 
-        // Lazy-cached so we can reference-compare instead of string-comparing defName on every social log entry
+        // Resolved lazily so every social log entry costs a reference compare, not a defName string compare.
         private static InteractionDef _awardSpeechDef;
 
         public static MethodBase TargetMethod() => AccessTools.Method(typeof(PlayLogEntry_InteractionWithMany), "GenerateGrammarRequest");
@@ -563,7 +625,7 @@ namespace MedalMod
             __result.Rules.AddRange(rules);
         }
     }
-    
+
     [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.IsLocked))]
     public static class PatchRankAlwaysForced
     {
@@ -573,69 +635,99 @@ namespace MedalMod
                 __result = medal.isLocked;
         }
     }
-    
+
+    /// <summary>Strip can nest (a corpse strips its inner pawn), so each call gets its own list instead of a shared buffer.</summary>
+    public static class LockedMedals
+    {
+        public static List<RocketMedal> Collect(Pawn_ApparelTracker apparel)
+        {
+            if (apparel == null) return null;
+            List<RocketMedal> locked = null;
+            var worn = apparel.WornApparel;
+            for (var i = 0; i < worn.Count; i++)
+                if (worn[i] is RocketMedal { isLocked: true } medal)
+                    (locked ??= new List<RocketMedal>()).Add(medal);
+            return locked;
+        }
+
+        public static void Restore(Pawn_ApparelTracker apparel, List<RocketMedal> locked)
+        {
+            if (locked == null || locked.Count == 0) return;
+            if (apparel == null) return;
+
+            for (var i = 0; i < locked.Count; i++)
+            {
+                var medal = locked[i];
+                if (medal.Destroyed) continue;
+                if (apparel.WornApparel.Contains(medal)) continue;
+
+                if (medal.Spawned) medal.DeSpawn();
+                Restoring = true;
+                try { apparel.Wear(medal, false, true); }
+                finally { Restoring = false; }
+                KeepIfUnworn(medal, apparel.pawn);
+            }
+        }
+
+        public static bool Restoring;
+
+        /// <summary>A medal vanilla refused to wear is in no container; without this it is lost on the next save.</summary>
+        public static bool KeepIfUnworn(RocketMedal medal, Pawn pawn)
+        {
+            if (medal.Destroyed || medal.Spawned || medal.holdingOwner != null) return false;
+            var map = pawn.MapHeld;
+            if (map == null || !GenPlace.TryPlaceThing(medal, pawn.PositionHeld, map, ThingPlaceMode.Near))
+                pawn.inventory?.innerContainer.TryAdd(medal);
+            return true;
+        }
+    }
+
+    /// <summary>Medals lock through isLocked, never vanilla's lockedApparel list, which is null for most pawns and makes vanilla Unlock throw mid-removal.</summary>
+    [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.Unlock))]
+    public static class PatchMedalUnlock
+    {
+        private static readonly AccessTools.FieldRef<Pawn_ApparelTracker, List<Apparel>> LockedRef =
+            AccessTools.FieldRefAccess<Pawn_ApparelTracker, List<Apparel>>("lockedApparel");
+
+        public static bool Prefix(Pawn_ApparelTracker __instance, Apparel apparel)
+        {
+            if (apparel is not RocketMedal) return true;
+            LockedRef(__instance)?.Remove(apparel);
+            return false;
+        }
+    }
+
+    /// <summary>Losing a body part re-checks worn apparel with HasPartsToWear and silently discards failures; the ceremony gate must not apply there.</summary>
+    [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.Notify_LostBodyPart))]
+    public static class PatchLostBodyPartKeepsMedals
+    {
+        public static bool Checking;
+
+        public static void Prefix() => Checking = true;
+
+        public static void Finalizer() => Checking = false;
+    }
+
     [HarmonyPatch(typeof(Corpse), nameof(Corpse.Strip))]
     public static class PatchCorpseStripMedals
     {
-        public static void Prefix(Corpse __instance, out List<RocketMedal> __state)
-        {
-            __state = null;
-            var pawn = __instance.InnerPawn;
-            if (pawn?.apparel == null) return;
+        public static void Prefix(Corpse __instance, out List<RocketMedal> __state) =>
+            __state = LockedMedals.Collect(__instance.InnerPawn?.apparel);
 
-            __state = pawn.apparel.WornApparel
-                .OfType<RocketMedal>()
-                .Where(m => m.isLocked)
-                .ToList();
-        }
-
-        public static void Postfix(Corpse __instance, List<RocketMedal> __state)
-        {
-            if (__state == null || __state.Count == 0) return;
-            var pawn = __instance.InnerPawn;
-            if (pawn?.apparel == null) return;
-
-            foreach (var medal in __state)
-            {
-                if (medal.Destroyed) continue;
-                if (pawn.apparel.WornApparel.Contains(medal)) continue;
-
-                if (medal.Spawned) medal.DeSpawn();
-                pawn.apparel.Wear(medal, false, true);
-            }
-        }
+        public static void Postfix(Corpse __instance, List<RocketMedal> __state) =>
+            LockedMedals.Restore(__instance.InnerPawn?.apparel, __state);
     }
-    
+
     [HarmonyPatch(typeof(Pawn), nameof(Pawn.Strip))]
     public static class PatchPawnStripMedals
     {
-        public static void Prefix(Pawn __instance, out List<RocketMedal> __state)
-        {
-            __state = null;
-            if (__instance.apparel == null) return;
+        public static void Prefix(Pawn __instance, out List<RocketMedal> __state) =>
+            __state = LockedMedals.Collect(__instance.apparel);
 
-            __state = __instance.apparel.WornApparel
-                .OfType<RocketMedal>()
-                .Where(m => m.isLocked)
-                .ToList();
-        }
-
-        public static void Postfix(Pawn __instance, List<RocketMedal> __state)
-        {
-            if (__state == null || __state.Count == 0) return;
-            if (__instance.apparel == null) return;
-
-            foreach (var medal in __state)
-            {
-                if (medal.Destroyed) continue;
-                if (__instance.apparel.WornApparel.Contains(medal)) continue;
-
-                if (medal.Spawned) medal.DeSpawn();
-                __instance.apparel.Wear(medal, false, true);
-            }
-        }
+        public static void Postfix(Pawn __instance, List<RocketMedal> __state) =>
+            LockedMedals.Restore(__instance.apparel, __state);
     }
-    
+
     [HarmonyPatch(typeof(JobGiver_OptimizeApparel), nameof(JobGiver_OptimizeApparel.ApparelScoreRaw))]
     public static class PatchMedalNoAutoEquip
     {
@@ -655,6 +747,7 @@ namespace MedalMod
             if (!typeof(RocketMedal).IsAssignableFrom(apparel.thingClass)) return;
 
             if (RitualOutcomeEffectWorkerAwardMedal.ApplyingCeremonyAward) return;
+            if (LockedMedals.Restoring || PatchLostBodyPartKeepsMedals.Checking) return;
             if (PawnOwnsBiocodedMedalDef(p, apparel)) return;
 
             if (MedalMod.Settings.MedalsRequireCeremony && !MedalMod.CheckRitualStatus(p))
@@ -688,7 +781,6 @@ namespace MedalMod
     [HarmonyPatch(typeof(Pawn_ApparelTracker), nameof(Pawn_ApparelTracker.Wear))]
     public static class PatchMedalBiocodeManual
     {
-        
         public static bool Prefix(Pawn_ApparelTracker __instance, Apparel newApparel)
         {
             if (newApparel is not RocketMedal medal) return true;
@@ -701,31 +793,34 @@ namespace MedalMod
                 && !MedalMod.CheckRitualStatus(__instance.pawn)
                 && !comp.Biocoded)
             {
-                Messages.Message($"ROCKET_FailMedalNeedsCeremony".Translate(), MessageTypeDefOf.RejectInput, false);
+                Messages.Message("ROCKET_FailMedalNeedsCeremony".Translate(), MessageTypeDefOf.RejectInput, false);
                 return false;
             }
-            
+
             if (comp.Biocoded && comp.CodedPawn != __instance.pawn)
             {
                 Messages.Message("MedalBiocodeReject".Translate(comp.CodedPawn.LabelShort), MessageTypeDefOf.RejectInput, false);
-                return false; 
+                return false;
             }
-            
+
             if (!comp.Biocoded)
             {
-                comp.CodeFor(__instance.pawn);
+                var pawn = __instance.pawn;
+                comp.CodeFor(pawn);
                 var cleanLabel = GenLabel.ThingLabel(medal.def, medal.Stuff, 1);
-                var nameValue = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(cleanLabel);
-                Log.Message($"[MedalMod] Biocoded {cleanLabel} to {__instance.pawn.LabelShort}");
-                Messages.Message($"{__instance.pawn.NameShortColored} has been awarded the {nameValue}", __instance.pawn, MessageTypeDefOf.PositiveEvent);
-                if (__instance.pawn.needs is { mood: not null })
+                Log.Message(MedalMessages.Join("[MedalMod] Biocoded ", cleanLabel, " to ", pawn.LabelShort));
+                Messages.Message(
+                    MedalMessages.Join(pawn.NameShortColored.RawText, " has been awarded the ", medal.MedalLabel),
+                    pawn,
+                    MessageTypeDefOf.PositiveEvent);
+                if (pawn.needs is { mood: not null })
                 {
                     var awardedThought = DefDatabase<ThoughtDef>.GetNamed("ROCKET_AwardedMedal_Thought", false);
-                    if (awardedThought != null) 
-                        __instance.pawn.needs.mood.thoughts.memories.TryGainMemory(awardedThought);
+                    if (awardedThought != null)
+                        pawn.needs.mood.thoughts.memories.TryGainMemory(awardedThought);
                 }
             }
-            return true; 
+            return true;
         }
     }
 
@@ -734,18 +829,18 @@ namespace MedalMod
     {
         static MedalModInit()
         {
-            new Harmony("com.rocket.medalmod").PatchAll();
+            new Harmony("com.rocket.medalmod").PatchAll(typeof(MedalMod).Assembly);
             Log.Message("[MedalMod] Harmony patches applied successfully.");
         }
     }
-    
+
     [HarmonyPatch(typeof(PawnRenderNodeWorker), nameof(PawnRenderNodeWorker.CanDrawNow))]
     public static class PatchMedalVisibility
     {
         public static void Postfix(PawnRenderNode node, PawnDrawParms parms, ref bool __result)
         {
             if (!__result) return;
-            if (node is not PawnRenderNode_Apparel { apparel: RocketMedal apparelNode}) return;
+            if (node is not PawnRenderNode_Apparel { apparel: RocketMedal apparelNode }) return;
             if (!MedalMod.Settings.DrawMedalsOnPawns)
             {
                 __result = false;
@@ -757,8 +852,8 @@ namespace MedalMod
                 __result = false;
                 return;
             }
-            
-            var worn = parms.pawn.apparel.WornApparel; // This is a List<Apparel>
+
+            var worn = parms.pawn.apparel.WornApparel;
             var maxDisplayed = MedalMod.Settings.MaxDisplayedMedals;
             var myIndex = 0;
 
@@ -783,7 +878,7 @@ namespace MedalMod
             if (__result) return;
             var aIsMedal = typeof(RocketMedal).IsAssignableFrom(A.thingClass);
             var bIsMedal = typeof(RocketMedal).IsAssignableFrom(B.thingClass);
-            if (aIsMedal && bIsMedal) 
+            if (aIsMedal && bIsMedal)
                 __result = true;
         }
     }
@@ -794,44 +889,45 @@ namespace MedalMod
         public static bool Prefix(Apparel apparel, BodyTypeDef bodyType, ref ApparelGraphicRecord rec, ref bool __result)
         {
             if (apparel is not RocketMedal medal) return true;
-            var path = medal.def.apparel.wornGraphicPath;
-                
-            var color = medal.DrawColor;
-            var colorTwo = medal.DrawColorTwo;
 
             var graphic = GraphicDatabase.Get<Graphic_Single>(
-                path, 
-                ShaderDatabase.CutoutComplex, 
-                Vector2.one, 
-                color, 
-                colorTwo
+                medal.def.apparel.wornGraphicPath,
+                ShaderDatabase.CutoutComplex,
+                Vector2.one,
+                medal.DrawColor,
+                medal.DrawColorTwo
             );
-                
-            rec = new ApparelGraphicRecord(graphic, apparel);
-            __result = true; 
-            return false;
 
+            rec = new ApparelGraphicRecord(graphic, apparel);
+            __result = true;
+            return false;
         }
     }
-    
+
     [HarmonyPatch(typeof(PawnRenderNodeWorker), nameof(PawnRenderNodeWorker.ScaleFor))]
     public static class PatchMedalScale
     {
+        private const float BaseScale = 0.3f;
+
         public static void Postfix(PawnRenderNode node, PawnDrawParms parms, ref Vector3 __result)
         {
-            if (node is not PawnRenderNode_Apparel apparelNode || apparelNode.apparel is not RocketMedal) return;
-            var baseScale = 0.3f; 
-            var bodyModifier = GetScale(node, parms);
-            __result *= (baseScale * bodyModifier);
+            if (node is not PawnRenderNode_Apparel { apparel: RocketMedal }) return;
+            __result *= BaseScale * BodyScale(parms);
         }
-        
+
         public static float GetScale(PawnRenderNode node, PawnDrawParms parms)
         {
-            if (node is not PawnRenderNode_Apparel apparelNode || apparelNode.apparel is not RocketMedal) return 0f;
-            var bodyModifier = 1.0f; // Default for Male
+            if (node is not PawnRenderNode_Apparel { apparel: RocketMedal }) return 0f;
+            return BodyScale(parms);
+        }
+
+        /// <summary>The player's scale setting only applies once a body type is known; a pawn without one draws at 1.</summary>
+        public static float BodyScale(in PawnDrawParms parms)
+        {
+            var bodyModifier = 1.0f;
             var bodyType = parms.pawn?.story?.bodyType;
             if (bodyType == null) return bodyModifier;
-            if (bodyType == BodyTypeDefOf.Hulk) bodyModifier = 1.15f; 
+            if (bodyType == BodyTypeDefOf.Hulk) bodyModifier = 1.15f;
             else if (bodyType == BodyTypeDefOf.Fat) bodyModifier = 1.15f;
             else if (bodyType == BodyTypeDefOf.Thin) bodyModifier = 0.9f;
             else if (bodyType == BodyTypeDefOf.Female) bodyModifier = 0.95f;
@@ -839,51 +935,38 @@ namespace MedalMod
             return bodyModifier;
         }
     }
-    
+
     [HarmonyPatch(typeof(PawnRenderNodeWorker), nameof(PawnRenderNodeWorker.OffsetFor))]
     public static class PatchMedalOffset
     {
-        private const float BaseXOffset = 0.02f; 
-        private const float RowZDrop = 0.1f; 
-        
+        private const float BaseXOffset = 0.02f;
+        private const float RowZDrop = 0.1f;
+
         public static void Postfix(PawnRenderNode node, PawnDrawParms parms, ref Vector3 __result)
         {
-            if (node is not PawnRenderNode_Apparel apparelNode || apparelNode.apparel is not RocketMedal) 
+            if (node is not PawnRenderNode_Apparel { apparel: RocketMedal } apparelNode)
                 return;
 
             __result.z += -0.148f;
-            var scale = PatchMedalScale.GetScale(node, parms);
+            var scale = PatchMedalScale.BodyScale(parms);
             var indexOffset = 0.1f * scale;
             var bodyType = parms.pawn?.story?.bodyType;
             var shift = 0.02f * scale;
-            var maxMedalsPerRow = 3; 
+            var maxMedalsPerRow = bodyType != null && (bodyType == BodyTypeDefOf.Hulk || bodyType == BodyTypeDefOf.Fat) ? 4 : 3;
+            var sideOn = parms.facing == Rot4.West || parms.facing == Rot4.East;
 
-            if (bodyType != null)
-            {
-                if (bodyType == BodyTypeDefOf.Hulk || bodyType == BodyTypeDefOf.Fat)
-                {
-                    maxMedalsPerRow = 4; 
-                }
-                else if (bodyType == BodyTypeDefOf.Thin || bodyType == BodyTypeDefOf.Female)
-                {
-                    maxMedalsPerRow = 3; 
-                }
-            }
-            __result.x += (parms.facing == Rot4.West || parms.facing == Rot4.East) ? 0 : shift;
+            __result.x += sideOn ? 0 : shift;
 
-            var worn = parms.pawn.apparel.WornApparel; // This is a List<Apparel>
+            var worn = parms.pawn.apparel.WornApparel;
             var totalMedals = 0;
             var myIndex = -1;
 
             for (var i = 0; i < worn.Count; i++)
             {
-                if (worn[i] is RocketMedal)
-                {
-                    if (worn[i] == apparelNode.apparel)
-                        myIndex = totalMedals;
-
-                    totalMedals++;
-                }
+                if (worn[i] is not RocketMedal) continue;
+                if (worn[i] == apparelNode.apparel)
+                    myIndex = totalMedals;
+                totalMedals++;
             }
             if (myIndex == -1) return;
 
@@ -895,23 +978,20 @@ namespace MedalMod
             var totalRows = (totalMedals + maxMedalsPerRow - 1) / maxMedalsPerRow;
             var medalsInThisRow = maxMedalsPerRow;
 
-            // If we are looking at the very bottom row, check if it's partially empty
             if (row == totalRows - 1 && totalMedals % maxMedalsPerRow != 0)
                 medalsInThisRow = totalMedals % maxMedalsPerRow;
 
-            // Shift the column to the right by half the missing width
+            // A partially filled bottom row is centred by shifting it right by half the missing width.
             var missingMedals = maxMedalsPerRow - medalsInThisRow;
             var centeredCol = col + (missingMedals / 2f);
 
-            // Apply X shift using our new 'centeredCol' instead of the raw 'col'
-            var baseX = (parms.facing == Rot4.West || parms.facing == Rot4.East) ? 0 : BaseXOffset;
+            var baseX = sideOn ? 0 : BaseXOffset;
             var shiftX = baseX + (centeredCol * indexOffset);
             if (parms.facing == Rot4.West || parms.facing == Rot4.North)
                 __result.x -= shiftX;
             else
                 __result.x += shiftX;
 
-            // Apply Z (Vertical) shift
             __result.z -= (row * RowZDrop * scale);
         }
     }

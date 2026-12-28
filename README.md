@@ -1,6 +1,6 @@
 # Rocket's Medals
 
-A RimWorld 1.6 mod that adds award medals to the game. Craft medals at a smithy, then award them to colonists in a full Ideology-style ceremony. A leader gives a speech, the colony watches, the medal is pinned, and a letter and tale record the moment. Medals stack visually on the pawn's chest, carry small thematic stat bonuses, and over enough awards earn a colonist the `Decorated` trait. Other mods can ship their own medals without writing any C#.
+A RimWorld 1.6 and 1.7 mod that adds award medals to the game. Craft medals at a smithy, then award them to colonists in a full Ideology-style ceremony. A leader gives a speech, the colony watches, the medal is pinned, and a letter and tale record the moment. Medals stack visually on the pawn's chest, carry small thematic stat bonuses, and over enough awards earn a colonist the `Decorated` trait. Other mods can ship their own medals without writing any C#.
 
 ## What you get in-game
 
@@ -244,7 +244,8 @@ If you need behavior beyond what the def covers (a medal that ticks, periodicall
 
 ```
 About/                      Mod metadata; depends on Harmony.
-1.6/
+1.6/                         Frozen 1.6 release (net472 DLL and its defs).
+1.7/                         Current release, same layout as 1.6.
   Assemblies/               Shipped DLL.
   Defs/
     Category_Def.xml            ROCKET_Apparel_Medals category.
@@ -264,10 +265,10 @@ Textures/                    Medal textures, UI buttons, and catalog icons.
 ## Building from source
 
 1. Open `Source/MedalMod/MedalMod.csproj` in Rider or Visual Studio.
-2. The csproj points at RimWorld via a property at the top; edit it if your install isn't at the default Steam location.
-3. Build. Output goes to `1.6/Assemblies/`.
+2. Game and Harmony references restore from NuGet (`Krafs.Rimworld.Ref`, `Lib.Harmony.Ref`), so no local RimWorld path is needed. Requires the .NET 10 SDK.
+3. Build. Output goes to `1.7/Assemblies/`.
 
-Target framework `net48`, language version `latest`.
+Target framework `net10.0` (RimWorld 1.7), language version `latest`. The source no longer builds for 1.6; the `1.6` folder is kept as shipped.
 
 ## Dependencies
 

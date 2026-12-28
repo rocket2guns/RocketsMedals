@@ -4,6 +4,7 @@
   <author>Rocket</author>
   <supportedVersions>
 	<li>1.6</li>
+	<li>1.7</li>
   </supportedVersions>
   <packageId>Rockets.Medals</packageId>
   <description>Allows you to award medals to colonists via award ceremonies. Utilizes base game mechanics to maintain a vanilla feel and keep the project maintainable and performant. Written for performance and scalability and to fit with the game. Medals provide small bonuses, but are intended for roleplay and flavor, not power. A new medal tab is included that shows the medal log for each colonist, in addition to them being on the character inventory.</description>
@@ -15,4 +16,7 @@
       <steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
     </li>
   </modDependencies>
+  <loadAfter>
+    <li>brrainz.harmony</li>
+  </loadAfter>
 </ModMetaData>

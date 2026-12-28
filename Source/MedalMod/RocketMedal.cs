@@ -1,6 +1,4 @@
 ﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Text;
 using RimWorld;
 using Verse;
 using Verse.AI.Group;
@@ -10,14 +8,19 @@ namespace MedalMod
     public class RocketMedal : Apparel
     {
         public CompBiocodable BiocodeComp => field ??= this.GetComp<CompBiocodable>();
-        private Pawn _cachedPawn = null;
-            
+        private Pawn _cachedPawn;
+        private Command_Action _ceremonyGizmo;
+        private Command_Action _citationGizmo;
+
+        public MedalStrings Strings => field ??= new MedalStrings(this);
+
         public string citation;
-        public int ceremonyQuality = -1; // -1 = not yet awarded
+        /// <summary>-1 until awarded at a ceremony.</summary>
+        public int ceremonyQuality = -1;
         public bool isLocked = true;
         public Pawn awardedBy;
         public int awardedTick = -1;
-            
+
         public override void ExposeData()
         {
             base.ExposeData();
@@ -38,7 +41,7 @@ namespace MedalMod
             {
                 if (BiocodeComp is not { Biocoded: true, CodedPawn: not null }) return base.LabelNoCount;
                 if (field != null && _cachedPawn == BiocodeComp.CodedPawn) return field;
-                    
+
                 _cachedPawn = BiocodeComp.CodedPawn;
 
                 var cleanLabel = GenLabel.ThingLabel(this.def, this.Stuff, 1);
@@ -46,54 +49,48 @@ namespace MedalMod
                 {
                     foreach (var comp in AllComps)
                     {
-                        if (comp is CompBiocodable) continue; 
+                        if (comp is CompBiocodable) continue;
                         cleanLabel = comp.TransformLabel(cleanLabel);
                     }
                 }
-                var sb = new StringBuilder();
-                sb.Append(_cachedPawn.LabelShort);
-                sb.Append("'s");
-                sb.Append(' ');
+                var owner = _cachedPawn.LabelShort;
+                var length = (owner?.Length ?? 0) + (cleanLabel?.Length ?? 0) + 3;
+                var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+                sb.Append(owner);
+                sb.Append("'s ");
                 sb.Append(cleanLabel);
                 field = sb.ToString();
                 return field;
             }
         } = null;
-            
+
         public override IEnumerable<Gizmo> GetGizmos()
         {
             foreach (var gizmo in base.GetGizmos())
                 yield return gizmo;
 
-            var awardCeremonyBtn = new Command_Action
-            {
-                defaultLabel = "ROCKET_AwardCeremony".Translate(),
-                defaultDesc = "ROCKET_CeremonyDesc".Translate(),
-                icon = this.def.uiIcon, 
-                action = StartMedalRitual
-            };
-                
-            if (!ModsConfig.IdeologyActive)
-                awardCeremonyBtn.Disable("Ideology DLC must be active to award medals.");
-                
-            if (BiocodeComp.Biocoded)
-                awardCeremonyBtn.Disable("ROCKET_DisabledAlreadyAwarded".Translate());
+            _ceremonyGizmo ??= new Command_Action { icon = this.def.uiIcon, action = StartMedalRitual };
+            _ceremonyGizmo.defaultLabel = "ROCKET_AwardCeremony".Translate();
+            _ceremonyGizmo.defaultDesc = "ROCKET_CeremonyDesc".Translate();
+            _ceremonyGizmo.Disabled = false;
+            _ceremonyGizmo.disabledReason = null;
 
-            // Check if the player actually has a presenter in their colony to enable the button
-            if (!ColonyHasPresenter(out _)) 
-                awardCeremonyBtn.Disable("ROCKET_DisabledRequiresPresenter".Translate());
-                
-            yield return awardCeremonyBtn;
-                
-            var citationBtn = new Command_Action
-            {
-                defaultLabel = citation.NullOrEmpty() ? "ROCKET_WriteCitation".Translate() : "ROCKET_EditCitation".Translate(),
-                defaultDesc = "ROCKET_CitationDesc".Translate(),
-                icon = MedalTextures.CitationIcon,
-                action = OpenCitationDialog
-            };
-                
-            yield return citationBtn;
+            if (!ModsConfig.IdeologyActive)
+                _ceremonyGizmo.Disable("Ideology DLC must be active to award medals.");
+
+            if (BiocodeComp.Biocoded)
+                _ceremonyGizmo.Disable("ROCKET_DisabledAlreadyAwarded".Translate());
+
+            if (!ColonyHasPresenter(out _))
+                _ceremonyGizmo.Disable("ROCKET_DisabledRequiresPresenter".Translate());
+
+            yield return _ceremonyGizmo;
+
+            _citationGizmo ??= new Command_Action { icon = MedalTextures.CitationIcon, action = OpenCitationDialog };
+            _citationGizmo.defaultLabel = citation.NullOrEmpty() ? "ROCKET_WriteCitation".Translate() : "ROCKET_EditCitation".Translate();
+            _citationGizmo.defaultDesc = "ROCKET_CitationDesc".Translate();
+
+            yield return _citationGizmo;
         }
 
         private bool ColonyHasPresenter(out Pawn result)
@@ -106,24 +103,17 @@ namespace MedalMod
                 if (role != null && (role.def == PreceptDefOf.IdeoRole_Leader || role.def == PreceptDefOf.IdeoRole_Moralist))
                 {
                     result = p;
-                    return true; 
+                    return true;
                 }
             }
             return false;
         }
-            
-        public string MedalLabel
-        {
-            get
-            {
-                var cleanLabel = GenLabel.ThingLabel(this.def, this.Stuff, 1);
-                return CultureInfo.CurrentCulture.TextInfo.ToTitleCase(cleanLabel);
-            }
-        }
+
+        public string MedalLabel => Strings.Label;
 
         private void StartMedalRitual()
         {
-            if (!ColonyHasPresenter(out Pawn presenter)) return;
+            if (!ColonyHasPresenter(out var presenter)) return;
             var pattern = DefDatabase<RitualPatternDef>.GetNamedSilentFail("ROCKET_AwardMedalPattern");
             var dummyPreceptDef = DefDatabase<PreceptDef>.GetNamedSilentFail("ROCKET_MedalCeremonyPrecept");
 
@@ -143,16 +133,16 @@ namespace MedalMod
             fakeRitual.sourcePattern = pattern;
             var ceremonyName = "ROCKET_AwardCeremony".Translate();
             fakeRitual.SetName(ceremonyName);
-                
+
             fakeRitual.behavior = pattern.ritualBehavior.GetInstance();
             fakeRitual.behavior.def = pattern.ritualBehavior;
             fakeRitual.outcomeEffect = pattern.ritualOutcomeEffect.GetInstance();
             fakeRitual.outcomeEffect.def = pattern.ritualOutcomeEffect;
             fakeRitual.outcomeEffect.compDatas ??= new();
-                
+
             Dialog_BeginRitual.ActionCallback startAction = delegate (RitualRoleAssignments assignments)
             {
-                LordJob_Ritual lordJob = new LordJob_Ritual(
+                var lordJob = new LordJob_Ritual(
                     selectedTarget: ritualTarget,
                     ritual: fakeRitual,
                     obligation: null,
@@ -162,79 +152,27 @@ namespace MedalMod
                     spotOverride: null
                 );
                 LordMaker.MakeNewLord(Faction.OfPlayer, lordJob, safeMap, assignments.Participants);
-                return true; 
+                return true;
             };
 
             var outcomeDef = pattern.ritualOutcomeEffect;
 
             Find.WindowStack.Add(new Dialog_BeginRitual(
                 ritualLabel: ceremonyName,
-                ritual: fakeRitual,       
-                target: ritualTarget,     
-                map: safeMap,             
-                action: startAction,      
+                ritual: fakeRitual,
+                target: ritualTarget,
+                map: safeMap,
+                action: startAction,
                 organizer: null,
-                obligation: null,         
+                obligation: null,
                 filter: null,
                 okButtonText: "ROCKET_BeginCeremony".Translate(),
                 requiredPawns: null,
                 forcedForRole: null,
-                outcomeDef        
+                outcomeDef
             ));
-        } 
-        
-    public override string GetInspectString()
-    {
-        var sb = new StringBuilder(base.GetInspectString());
-
-        // Awarded to (biocoded pawn)
-        if (BiocodeComp is { Biocoded: true, CodedPawn: not null })
-        {
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append("Awarded to: ");
-            sb.Append(BiocodeComp.CodedPawn.LabelShort);
         }
 
-        // Awarded by
-        if (awardedBy != null)
-        {
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append("Presented by: ");
-            sb.Append(awardedBy.LabelShort);
-        }
-
-        // Date
-        if (awardedTick >= 0)
-        {
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append("Awarded: ");
-            sb.Append(GenDate.DateFullStringAt(
-                GenDate.TickGameToAbs(awardedTick),
-                Find.WorldGrid.LongLatOf(
-                    Wearer?.Map?.Tile ?? Find.CurrentMap?.Tile ?? 0)));
-        }
-
-        // Ceremony quality
-        if (ceremonyQuality >= 0)
-        {
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append("Ceremony: ");
-            sb.Append(CeremonyQuality.GetQualityLabel(ceremonyQuality).CapitalizeFirst());
-        }
-
-        // Citation
-        if (!citation.NullOrEmpty())
-        {
-            if (sb.Length > 0) sb.AppendLine();
-            sb.Append('"');
-            sb.Append(citation);
-            sb.Append('"');
-        }
-
-        return sb.ToString();
-    }
-
-    // Custom ITab for the full medal history card
-
+        public override string GetInspectString() => Strings.InspectString(base.GetInspectString());
     }
 }

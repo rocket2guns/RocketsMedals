@@ -1,4 +1,5 @@
 ﻿using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
@@ -12,6 +13,10 @@ public class Dialog_MedalAwarded : Window
     private readonly RocketMedal medal;
     private readonly Pawn awardee;
     private readonly Pawn presenter;
+
+    private PawnLineCache _awardLine;
+    private PawnLineCache _presenterLine;
+    private DateCache _date;
 
     public Dialog_MedalAwarded(RocketMedal medal, Pawn awardee, Pawn presenter)
     {
@@ -27,42 +32,40 @@ public class Dialog_MedalAwarded : Window
 
     public override void DoWindowContents(Rect inRect)
     {
+        var strings = medal.Strings;
         var curY = inRect.y;
 
-        // Medal icon, centered
         var iconRect = new Rect(inRect.x + (inRect.width - 128f) / 2f, curY, 128f, 128f);
         Widgets.ThingIcon(iconRect, medal);
         curY += 138f;
 
-        // Medal name
         Text.Font = GameFont.Medium;
         Text.Anchor = TextAnchor.MiddleCenter;
-        var nameHeight = Text.CalcHeight(medal.MedalLabel, inRect.width);
-        Widgets.Label(new Rect(inRect.x, curY, inRect.width, nameHeight), medal.MedalLabel);
+        var medalLabel = strings.Label;
+        var nameHeight = Text.CalcHeight(medalLabel, inRect.width);
+        Widgets.Label(new Rect(inRect.x, curY, inRect.width, nameHeight), medalLabel);
         curY += nameHeight + 6f;
 
-        // Awarded to
         Text.Font = GameFont.Small;
         Text.Anchor = TextAnchor.MiddleCenter;
-        var awardLine = "ROCKET_MedalAwardedTo".Translate(awardee.NameFullColored);
-        var awardHeight = Text.CalcHeight(awardLine, inRect.width);
-        Widgets.Label(new Rect(inRect.x, curY, inRect.width, awardHeight), awardLine);
+        if (_awardLine.Stale(awardee))
+            _awardLine.Line.Set("ROCKET_MedalAwardedTo".Translate(awardee.NameFullColored));
+        var awardHeight = Text.CalcHeight(_awardLine.Line.Plain, inRect.width);
+        Widgets.Label(new Rect(inRect.x, curY, inRect.width, awardHeight), _awardLine.Line.Tagged);
         curY += awardHeight + 4f;
 
-        // Presented by
         Text.Font = GameFont.Tiny;
-        var presenterLine = "ROCKET_MedalPresentedBy".Translate(presenter.NameFullColored);
-        var presenterHeight = Text.CalcHeight(presenterLine, inRect.width);
-        Widgets.Label(new Rect(inRect.x, curY, inRect.width, presenterHeight), presenterLine);
+        if (_presenterLine.Stale(presenter))
+            _presenterLine.Line.Set("ROCKET_MedalPresentedBy".Translate(presenter.NameFullColored));
+        var presenterHeight = Text.CalcHeight(_presenterLine.Line.Plain, inRect.width);
+        Widgets.Label(new Rect(inRect.x, curY, inRect.width, presenterHeight), _presenterLine.Line.Tagged);
         curY += presenterHeight + 10f;
         Text.Font = GameFont.Small;
-        
+
         if (medal.awardedTick >= 0)
         {
-            var tile = awardee.Map?.Tile ?? Find.CurrentMap?.Tile ?? 0;
-            var dateStr = GenDate.DateFullStringAt(
-                GenDate.TickGameToAbs(medal.awardedTick),
-                Find.WorldGrid.LongLatOf(tile));
+            PlanetTile tile = awardee.Map?.Tile ?? Find.CurrentMap?.Tile ?? 0;
+            var dateStr = _date.Get(medal.awardedTick, tile);
             Text.Font = GameFont.Tiny;
             GUI.color = Color.gray;
             var dateHeight = Text.CalcHeight(dateStr, inRect.width);
@@ -76,19 +79,17 @@ public class Dialog_MedalAwarded : Window
             curY += 6f;
         }
 
-        // Citation
         if (!medal.citation.NullOrEmpty())
         {
             GUI.color = GoldColor;
             Text.Anchor = TextAnchor.MiddleCenter;
-            var citationText = $"\"{medal.citation}\"";
+            var citationText = strings.QuotedCitation;
             var citationHeight = Text.CalcHeight(citationText, inRect.width - 40f);
             Widgets.Label(new Rect(inRect.x + 20f, curY, inRect.width - 40f, citationHeight), citationText);
             GUI.color = Color.white;
             curY += citationHeight + 12f;
         }
-        
-        
+
         var ext = medal.def.GetModExtension<MedalExtension>();
         var honor = ext?.honorAwarded ?? 0;
         if (ModsConfig.RoyaltyActive && honor > 0)
@@ -97,7 +98,7 @@ public class Dialog_MedalAwarded : Window
             GUI.color = GoldColor;
             var iconSize = 14f;
             var gap = 4f;
-            var labelText = $"honor +{honor}";
+            var labelText = HonorText.Label(honor);
             var textWidth = Text.CalcSize(labelText).x;
             var totalWidth = iconSize + gap + textWidth;
             var startX = inRect.x + (inRect.width - totalWidth) / 2f;
@@ -109,26 +110,22 @@ public class Dialog_MedalAwarded : Window
             Text.Font = GameFont.Small;
             curY += 24f;
         }
-        
-        // Stat bonuses
-        var statOffsets = medal.def.equippedStatOffsets;
-        if (statOffsets is { Count: > 0 })
+
+        var statLines = MedalDefText.For(medal.def).ColonStatLines;
+        if (statLines.Length > 0)
         {
             Text.Font = GameFont.Tiny;
             GUI.color = GreenColor;
             Text.Anchor = TextAnchor.MiddleCenter;
-            foreach (var stat in statOffsets)
+            for (var i = 0; i < statLines.Length; i++)
             {
-                var sign = stat.value > 0 ? "+" : "";
-                var line = $"{stat.stat.LabelCap}: {sign}{stat.stat.ValueToString(stat.value)}";
-                Widgets.Label(new Rect(inRect.x, curY, inRect.width, 24f), line);
+                Widgets.Label(new Rect(inRect.x, curY, inRect.width, 24f), statLines[i]);
                 curY += 24f;
             }
             GUI.color = Color.white;
             Text.Font = GameFont.Small;
         }
 
-        // Reset and close button
         Text.Font = GameFont.Small;
         Text.Anchor = TextAnchor.UpperLeft;
         GUI.color = Color.white;
