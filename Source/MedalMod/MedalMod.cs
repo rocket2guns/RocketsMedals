@@ -793,7 +793,9 @@ namespace MedalMod
                 && !MedalMod.CheckRitualStatus(__instance.pawn)
                 && !comp.Biocoded)
             {
-                Messages.Message("ROCKET_FailMedalNeedsCeremony".Translate(), MessageTypeDefOf.RejectInput, false);
+                var wearer = __instance.pawn;
+                if (wearer.Faction is { IsPlayer: true } || wearer.HostFaction is { IsPlayer: true })
+                    Messages.Message("ROCKET_FailMedalNeedsCeremony".Translate(), MessageTypeDefOf.RejectInput, false);
                 return false;
             }
 

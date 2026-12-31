@@ -12,6 +12,7 @@
 	<ThingDef ParentName="ApparelBase" Name="ROCKET_MedalBase" Abstract="True">
 		<thingClass>MedalMod.RocketMedal</thingClass>
 		<smeltable>false</smeltable>
+		<generateCommonality>0</generateCommonality>
 		<inspectorTabs>
 			<li>MedalMod.ITab_MedalRecord</li>
 		</inspectorTabs>
@@ -41,6 +42,10 @@
 		</thingCategories>
 		<apparel>
 			<countsAsClothingForNudity>false</countsAsClothingForNudity>
+			<canBeGeneratedToSatisfyWarmth>false</canBeGeneratedToSatisfyWarmth>
+			<canBeGeneratedToSatisfyVacuumResistance>false</canBeGeneratedToSatisfyVacuumResistance>
+			<canBeGeneratedToSatisfyToxicEnvironmentResistance>false</canBeGeneratedToSatisfyToxicEnvironmentResistance>
+			<canBeDesiredForIdeo>false</canBeDesiredForIdeo>
 			<layers>
 				<li>ROCKET_MedalLayer</li>
 			</layers>
