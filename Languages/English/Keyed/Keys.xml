@@ -16,16 +16,72 @@
 	<ROCKET_CeremonyDesc>Gather the colony to officially bestow this medal upon a colonist.</ROCKET_CeremonyDesc>
 	<ROCKET_DisabledAlreadyAwarded>Medal has already been awarded.</ROCKET_DisabledAlreadyAwarded>
 	<ROCKET_DisabledRequiresPresenter>Requires a viable presenter.</ROCKET_DisabledRequiresPresenter>
+	<ROCKET_DisabledRequiresIdeology>Ideology DLC must be active to award medals.</ROCKET_DisabledRequiresIdeology>
 	<ROCKET_MedalLocked>This medal is locked and cannot be removed from the pawn. Click to unlock.</ROCKET_MedalLocked>
 	<ROCKET_MedalUnlocked>This medal is unlocked and can be removed from the pawn. Click to lock.</ROCKET_MedalUnlocked>
 	<ROCKET_MedalPresentedBy>Presented by {0}</ROCKET_MedalPresentedBy>
+	<ROCKET_MedalPresentedByOn>Presented by {0} on {1}</ROCKET_MedalPresentedByOn>
 	<ROCKET_MedalAwardedTo>Awarded to {0}</ROCKET_MedalAwardedTo>
 	<ROCKET_MustBeLeaderOrGuide>Must be the Leader or Moral Guide.</ROCKET_MustBeLeaderOrGuide>
 	<ROCKET_FailMedalNeedsCeremony>Medals can only be awarded via ceremonies</ROCKET_FailMedalNeedsCeremony>
+	<ROCKET_MedalBiocodeReject>This medal was awarded to {0} and cannot be worn by anyone else.</ROCKET_MedalBiocodeReject>
 	<ROCKET_MedalCatalog>Medals</ROCKET_MedalCatalog>
 	<ROCKET_MedalLockedResearch>Locked. Required research: {0}</ROCKET_MedalLockedResearch>
 	<ROCKET_MedalWornFor>Worn for {0} days</ROCKET_MedalWornFor>
 	<ROCKET_AwardedAtQualityCeremony> at a {0} ceremony</ROCKET_AwardedAtQualityCeremony>
+	<ROCKET_CeremonyQualityPoor>poor</ROCKET_CeremonyQualityPoor>
+	<ROCKET_CeremonyQualityDecent>decent</ROCKET_CeremonyQualityDecent>
+	<ROCKET_CeremonyQualityGrand>grand</ROCKET_CeremonyQualityGrand>
+	<ROCKET_CeremonyQualityLegendary>legendary</ROCKET_CeremonyQualityLegendary>
 	<ROCKET_AwardingMayRemove>May remove {0} ({1})</ROCKET_AwardingMayRemove>
 	<ROCKET_AwardingMayGrant>May grant {0} ({1})</ROCKET_AwardingMayGrant>
+	<ROCKET_UnknownTrait>unknown</ROCKET_UnknownTrait>
+	<ROCKET_HonorLabel>honor +{0}</ROCKET_HonorLabel>
+	<ROCKET_MedalOwnedLabel>{0}'s {1}</ROCKET_MedalOwnedLabel>
+	<ROCKET_InspectAwardedTo>Awarded to: {0}</ROCKET_InspectAwardedTo>
+	<ROCKET_InspectPresentedBy>Presented by: {0}</ROCKET_InspectPresentedBy>
+	<ROCKET_InspectAwardedDate>Awarded: {0}</ROCKET_InspectAwardedDate>
+	<ROCKET_InspectCeremony>Ceremony: {0}</ROCKET_InspectCeremony>
+	<ROCKET_MessageBestowalBegun>{0} has begun the official bestowal of a medal upon {1}.</ROCKET_MessageBestowalBegun>
+	<ROCKET_MessageMedalAwarded>{0} has been awarded the {1}</ROCKET_MessageMedalAwarded>
+	<ROCKET_MessageNowConsidered>{0} is now considered {1}.</ROCKET_MessageNowConsidered>
+	<ROCKET_MessageTraitOvercome>{0} has overcome the {1} trait through distinguished service.</ROCKET_MessageTraitOvercome>
+	<ROCKET_MessageTraitGained>{0} has gained the {1} trait through distinguished service.</ROCKET_MessageTraitGained>
+	<ROCKET_LetterMedalAwardedLabel>{0} Awarded</ROCKET_LetterMedalAwardedLabel>
+	<ROCKET_LetterMedalAwardedText>{0} has been officially awarded a {1} by {2}.\n\nThe {3} ceremony was attended by {4} colonists, and the deeds of {5} have been recognized by the colony.</ROCKET_LetterMedalAwardedText>
+	<ROCKET_LetterMedalAwardedCitation>Citation: "{0}"</ROCKET_LetterMedalAwardedCitation>
+	<ROCKET_QualityMedalUnavailable>Medal details unavailable.</ROCKET_QualityMedalUnavailable>
+	<ROCKET_QualityMedalCitationWritten>Citation written</ROCKET_QualityMedalCitationWritten>
+	<ROCKET_QualityMedalNoCitation>No citation</ROCKET_QualityMedalNoCitation>
+	<ROCKET_QualityAttendance>Attendance</ROCKET_QualityAttendance>
+	<ROCKET_QualityAttendanceDesc>Ceremony attendance</ROCKET_QualityAttendanceDesc>
+	<ROCKET_QualityAttendanceTip>Up to 40% of ceremony quality. More colonists means a more meaningful ceremony.</ROCKET_QualityAttendanceTip>
+	<ROCKET_QualityVenue>Venue</ROCKET_QualityVenue>
+	<ROCKET_QualityVenueDesc>Ceremony venue</ROCKET_QualityVenueDesc>
+	<ROCKET_QualityVenueOutdoors>Outdoors</ROCKET_QualityVenueOutdoors>
+	<ROCKET_QualityVenueTip>Up to 40% of ceremony quality. Hold the ceremony in an impressive room for a better outcome.</ROCKET_QualityVenueTip>
+	<ROCKET_QualityCitation>Citation</ROCKET_QualityCitation>
+	<ROCKET_QualityCitationDesc>Citation</ROCKET_QualityCitationDesc>
+	<ROCKET_QualityCitationWritten>Written</ROCKET_QualityCitationWritten>
+	<ROCKET_QualityCitationNone>None</ROCKET_QualityCitationNone>
+	<ROCKET_QualityCitationTip>"{0}"\n\n20% of ceremony quality. The citation adds weight and meaning to the award.</ROCKET_QualityCitationTip>
+	<ROCKET_QualityCitationMissingTip>No citation written. You will be prompted during the ceremony, or write one before the ceremony for 20% bonus to ceremony quality.</ROCKET_QualityCitationMissingTip>
+	<ROCKET_SettingsCategory>Rocket's Medals</ROCKET_SettingsCategory>
+	<ROCKET_SettingsTabGeneral>General</ROCKET_SettingsTabGeneral>
+	<ROCKET_SettingsTabDisplay>Display</ROCKET_SettingsTabDisplay>
+	<ROCKET_SettingRequireCeremony>Require Ceremony</ROCKET_SettingRequireCeremony>
+	<ROCKET_SettingRequireCeremonyDesc>If enabled, medals can only be awarded to colonists via an award ceremony. If disabled, medals will be considered awarded by the first person to wear them.</ROCKET_SettingRequireCeremonyDesc>
+	<ROCKET_SettingLockMedals>Lock Medals upon Award</ROCKET_SettingLockMedals>
+	<ROCKET_SettingLockMedalsDesc>If enabled, once a medal is awarded to a pawn, it will default to being locked to the pawn inventory. This can be toggled individually on the dedicated tab. This setting does not affect biocoding.</ROCKET_SettingLockMedalsDesc>
+	<ROCKET_SettingPromptForCitation>Prompt for Citation during Ceremony</ROCKET_SettingPromptForCitation>
+	<ROCKET_SettingPromptForCitationDesc>If enabled, a dialog will appear during award ceremonies to allow the user to enter a citation for the medal if one has not already been added to the medal. If disable a window will not appear, but citations can still be added prior to ceremony commencing.</ROCKET_SettingPromptForCitationDesc>
+	<ROCKET_SettingDynamicTraits>Dynamic Traits</ROCKET_SettingDynamicTraits>
+	<ROCKET_SettingDynamicTraitsDesc>If enabled, medals can have a dynamic effect on traits such as gaining a decorated trait, or greedy, or losing wimp when receiving bravery awards.</ROCKET_SettingDynamicTraitsDesc>
+	<ROCKET_SettingShowCatalog>Show Medal Catalog Button</ROCKET_SettingShowCatalog>
+	<ROCKET_SettingShowCatalogDesc>If enabled, a menu button will show to open a catalog of all medals in the game, including those added by mods. The catalog shows stats and effects of each medal.</ROCKET_SettingShowCatalogDesc>
+	<ROCKET_SettingDrawMedals>Draw Medals on Pawns</ROCKET_SettingDrawMedals>
+	<ROCKET_SettingDrawMedalsDesc>If enabled, medals will be rendered on pawns. Disabling this will stop medals being drawn on pawns. Use this to turn their rendering off.</ROCKET_SettingDrawMedalsDesc>
+	<ROCKET_SettingsWornMedalsHeader>Worn Medals</ROCKET_SettingsWornMedalsHeader>
+	<ROCKET_SettingWornSize>Worn size: {0}</ROCKET_SettingWornSize>
+	<ROCKET_SettingDisplayedMedals>Displayed medals: {0}</ROCKET_SettingDisplayedMedals>
 </LanguageData>

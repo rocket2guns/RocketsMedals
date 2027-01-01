@@ -41,7 +41,7 @@ namespace MedalMod
             get
             {
                 var data = trait?.DataAtDegree(degree);
-                return data?.label ?? trait?.defName ?? "unknown";
+                return data?.label ?? trait?.defName ?? "ROCKET_UnknownTrait".Translate();
             }
         }
     }
@@ -62,7 +62,7 @@ namespace MedalMod
             Settings = GetSettings<MedalModSettings>();
         }
 
-        public override string SettingsCategory() => "Rocket's Medals";
+        public override string SettingsCategory() => settingsCategory.Get();
 
         private enum SettingsTab { General, Display }
         private static SettingsTab currentTab = SettingsTab.General;
@@ -72,8 +72,27 @@ namespace MedalMod
 
         private static float wornSizeScale;
         private static string wornSizeLabel;
+        private static LoadedLanguage wornSizeLanguage;
         private static int displayedMedalsCount;
         private static string displayedMedalsLabel;
+        private static LoadedLanguage displayedMedalsLanguage;
+
+        private static KeyedText settingsCategory = new("ROCKET_SettingsCategory");
+        private static KeyedText generalTabLabel = new("ROCKET_SettingsTabGeneral");
+        private static KeyedText displayTabLabel = new("ROCKET_SettingsTabDisplay");
+        private static KeyedText requireCeremonyLabel = new("ROCKET_SettingRequireCeremony");
+        private static KeyedText requireCeremonyDesc = new("ROCKET_SettingRequireCeremonyDesc");
+        private static KeyedText lockMedalsLabel = new("ROCKET_SettingLockMedals");
+        private static KeyedText lockMedalsDesc = new("ROCKET_SettingLockMedalsDesc");
+        private static KeyedText promptForCitationLabel = new("ROCKET_SettingPromptForCitation");
+        private static KeyedText promptForCitationDesc = new("ROCKET_SettingPromptForCitationDesc");
+        private static KeyedText dynamicTraitsLabel = new("ROCKET_SettingDynamicTraits");
+        private static KeyedText dynamicTraitsDesc = new("ROCKET_SettingDynamicTraitsDesc");
+        private static KeyedText showCatalogLabel = new("ROCKET_SettingShowCatalog");
+        private static KeyedText showCatalogDesc = new("ROCKET_SettingShowCatalogDesc");
+        private static KeyedText drawMedalsLabel = new("ROCKET_SettingDrawMedals");
+        private static KeyedText drawMedalsDesc = new("ROCKET_SettingDrawMedalsDesc");
+        private static KeyedText wornMedalsHeader = new("ROCKET_SettingsWornMedalsHeader");
 
         public override void DoSettingsWindowContents(Rect inRect)
         {
@@ -83,11 +102,13 @@ namespace MedalMod
             // TabRecord loads textures in its static constructor, so the records cannot be built before the first draw.
             if (generalTab == null)
             {
-                generalTab = new TabRecord("General", () => currentTab = SettingsTab.General, false);
-                displayTab = new TabRecord("Display", () => currentTab = SettingsTab.Display, false);
+                generalTab = new TabRecord(generalTabLabel.Get(), () => currentTab = SettingsTab.General, false);
+                displayTab = new TabRecord(displayTabLabel.Get(), () => currentTab = SettingsTab.Display, false);
                 tabBuf.Add(generalTab);
                 tabBuf.Add(displayTab);
             }
+            generalTab.label = generalTabLabel.Get();
+            displayTab.label = displayTabLabel.Get();
             generalTab.selected = currentTab is SettingsTab.General;
             displayTab.selected = currentTab is SettingsTab.Display;
 
@@ -109,24 +130,24 @@ namespace MedalMod
             Text.Font = GameFont.Small;
 
             listing.CheckboxLabeled(
-                "Require Ceremony",
+                requireCeremonyLabel.Get(),
                 ref Settings.MedalsRequireCeremony,
-                "If enabled, medals can only be awarded to colonists via an award ceremony. If disabled, medals will be considered awarded by the first person to wear them."
+                requireCeremonyDesc.Get()
             );
             listing.CheckboxLabeled(
-                "Lock Medals upon Award",
+                lockMedalsLabel.Get(),
                 ref Settings.LockMedalsUponAward,
-                "If enabled, once a medal is awarded to a pawn, it will default to being locked to the pawn inventory. This can be toggled individually on the dedicated tab. This setting does not affect biocoding."
+                lockMedalsDesc.Get()
             );
             listing.CheckboxLabeled(
-                "Prompt for Citation during Ceremony",
+                promptForCitationLabel.Get(),
                 ref Settings.PromptForCitationDuringRitual,
-                "If enabled, a dialog will appear during award ceremonies to allow the user to enter a citation for the medal if one has not already been added to the medal. If disable a window will not appear, but citations can still be added prior to ceremony commencing."
+                promptForCitationDesc.Get()
             );
             listing.CheckboxLabeled(
-                "Dynamic Traits",
+                dynamicTraitsLabel.Get(),
                 ref Settings.MedalDynamicTraits,
-                "If enabled, medals can have a dynamic effect on traits such as gaining a decorated trait, or greedy, or losing wimp when receiving bravery awards."
+                dynamicTraitsDesc.Get()
             );
 
             listing.End();
@@ -139,19 +160,19 @@ namespace MedalMod
             Text.Font = GameFont.Small;
 
             listing.CheckboxLabeled(
-                "Show Medal Catalog Button",
+                showCatalogLabel.Get(),
                 ref Settings.ShowMedalCatalog,
-                "If enabled, a menu button will show to open a catalog of all medals in the game, including those added by mods. The catalog shows stats and effects of each medal."
+                showCatalogDesc.Get()
             );
             listing.CheckboxLabeled(
-                "Draw Medals on Pawns",
+                drawMedalsLabel.Get(),
                 ref Settings.DrawMedalsOnPawns,
-                "If enabled, medals will be rendered on pawns. Disabling this will stop medals being drawn on pawns. Use this to turn their rendering off."
+                drawMedalsDesc.Get()
             );
 
             listing.Gap(10f);
             listing.GapLine();
-            SubHeader(listing, "Worn Medals");
+            SubHeader(listing, wornMedalsHeader.Get());
 
             listing.Label(WornSizeLabel());
             Settings.MedalScale = listing.Slider(Settings.MedalScale, 0.1f, 2.0f);
@@ -163,23 +184,21 @@ namespace MedalMod
 
         private static string WornSizeLabel()
         {
-            if (wornSizeLabel != null && wornSizeScale.Equals(Settings.MedalScale)) return wornSizeLabel;
+            var language = LanguageDatabase.activeLanguage;
+            if (wornSizeLabel != null && wornSizeScale.Equals(Settings.MedalScale) && ReferenceEquals(wornSizeLanguage, language)) return wornSizeLabel;
             wornSizeScale = Settings.MedalScale;
-            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
-            sb.Append("Worn size: ");
-            sb.Append(wornSizeScale.ToStringPercent());
-            wornSizeLabel = sb.ToString();
+            wornSizeLanguage = language;
+            wornSizeLabel = "ROCKET_SettingWornSize".Translate(wornSizeScale.ToStringPercent());
             return wornSizeLabel;
         }
 
         private static string DisplayedMedalsLabel()
         {
-            if (displayedMedalsLabel != null && displayedMedalsCount == Settings.MaxDisplayedMedals) return displayedMedalsLabel;
+            var language = LanguageDatabase.activeLanguage;
+            if (displayedMedalsLabel != null && displayedMedalsCount == Settings.MaxDisplayedMedals && ReferenceEquals(displayedMedalsLanguage, language)) return displayedMedalsLabel;
             displayedMedalsCount = Settings.MaxDisplayedMedals;
-            var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
-            sb.Append("Displayed medals: ");
-            sb.Append(displayedMedalsCount.ToStringCached());
-            displayedMedalsLabel = sb.ToString();
+            displayedMedalsLanguage = language;
+            displayedMedalsLabel = "ROCKET_SettingDisplayedMedals".Translate(displayedMedalsCount);
             return displayedMedalsLabel;
         }
 
@@ -261,10 +280,10 @@ namespace MedalMod
         public static string GetQualityLabel(int stageIndex) =>
             stageIndex switch
             {
-                3 => "legendary",
-                2 => "grand",
-                1 => "decent",
-                _ => "poor"
+                3 => "ROCKET_CeremonyQualityLegendary".Translate(),
+                2 => "ROCKET_CeremonyQualityGrand".Translate(),
+                1 => "ROCKET_CeremonyQualityDecent".Translate(),
+                _ => "ROCKET_CeremonyQualityPoor".Translate()
             };
 
         /// <summary>Room impressiveness at the target, 0 when outdoors.</summary>
@@ -308,11 +327,7 @@ namespace MedalMod
                         Find.WindowStack.Add(new Dialog_WriteCitation(medal));
 
                 Messages.Message(
-                    MedalMessages.Join(
-                        leader.NameShortColored.RawText,
-                        " has begun the official bestowal of a medal upon ",
-                        awardee.NameShortColored.RawText,
-                        "."),
+                    "ROCKET_MessageBestowalBegun".Translate(leader.NameShortColored, awardee.NameShortColored).Resolve(),
                     leader,
                     MessageTypeDefOf.PositiveEvent
                 );
@@ -342,6 +357,8 @@ namespace MedalMod
             this.def ??= DefDatabase<RitualOutcomeEffectDef>.GetNamedSilentFail("ROCKET_AwardMedalOutcome");
             if (this.def is { comps: null }) this.def.comps = new();
         }
+
+        private static KeyedText letterCitation = new("ROCKET_LetterMedalAwardedCitation");
 
         private const int MEDALS_DECORATED = 3;
         private const int MEDALS_HONORED = 5;
@@ -425,7 +442,7 @@ namespace MedalMod
                             awardee.story.traits.GainTrait(new Trait(decoratedDef, targetDegree));
                             var label = decoratedDef.DataAtDegree(targetDegree).label.CapitalizeFirst();
                             Messages.Message(
-                                MedalMessages.Join(awardee.NameShortColored.RawText, " is now considered ", label, "."),
+                                "ROCKET_MessageNowConsidered".Translate(awardee.NameShortColored, label).Resolve(),
                                 awardee,
                                 MessageTypeDefOf.PositiveEvent
                             );
@@ -444,11 +461,7 @@ namespace MedalMod
 
                         awardee.story.traits.RemoveTrait(existing);
                         Messages.Message(
-                            MedalMessages.Join(
-                                awardee.NameShortColored.RawText,
-                                " has overcome the ",
-                                entry.Label,
-                                " trait through distinguished service."),
+                            "ROCKET_MessageTraitOvercome".Translate(awardee.NameShortColored, entry.Label).Resolve(),
                             awardee,
                             MessageTypeDefOf.PositiveEvent
                         );
@@ -467,11 +480,7 @@ namespace MedalMod
 
                         awardee.story.traits.GainTrait(newTrait);
                         Messages.Message(
-                            MedalMessages.Join(
-                                awardee.NameShortColored.RawText,
-                                " has gained the ",
-                                entry.Label,
-                                " trait through distinguished service."),
+                            "ROCKET_MessageTraitGained".Translate(awardee.NameShortColored, entry.Label).Resolve(),
                             awardee,
                             MessageTypeDefOf.PositiveEvent
                         );
@@ -482,7 +491,7 @@ namespace MedalMod
             var medalName = medal.MedalLabel;
 
             Find.LetterStack.ReceiveLetter(
-                label: MedalMessages.Join(medalName, " Awarded", null),
+                label: "ROCKET_LetterMedalAwardedLabel".Translate(medalName),
                 text: LetterText(medal, awardee, presenter, medalName, qualityLabel, attendees),
                 LetterDefOf.PositiveEvent,
                 lookTargets: awardee
@@ -515,36 +524,16 @@ namespace MedalMod
 
         private static string LetterText(RocketMedal medal, Pawn awardee, Pawn presenter, string medalName, string qualityLabel, int attendees)
         {
-            var awardeeFull = awardee.NameFullColored.RawText;
-            var presenterFull = presenter.NameFullColored.RawText;
-            var awardeeShort = awardee.NameShortColored.RawText;
+            var text = "ROCKET_LetterMedalAwardedText".Translate(
+                awardee.NameFullColored,
+                medalName,
+                presenter.NameFullColored,
+                qualityLabel,
+                attendees,
+                awardee.NameShortColored).ToString();
             var citation = medal.citation;
-            var length = 256
-                + (awardeeFull?.Length ?? 0)
-                + (presenterFull?.Length ?? 0)
-                + (awardeeShort?.Length ?? 0)
-                + (medalName?.Length ?? 0)
-                + (citation?.Length ?? 0);
-            var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
-            sb.Append(awardeeFull);
-            sb.Append(" has been officially awarded a ");
-            sb.Append(medalName);
-            sb.Append(" by ");
-            sb.Append(presenterFull);
-            sb.Append(".\n\nThe ");
-            sb.Append(qualityLabel);
-            sb.Append(" ceremony was attended by ");
-            sb.Append(attendees);
-            sb.Append(" colonists, and the deeds of ");
-            sb.Append(awardeeShort);
-            sb.Append(" have been recognized by the colony.");
-            if (!citation.NullOrEmpty())
-            {
-                sb.Append("\n\nCitation: \"");
-                sb.Append(citation);
-                sb.Append('"');
-            }
-            return sb.ToString();
+            if (citation.NullOrEmpty()) return text;
+            return MedalMessages.Join(text, "\n\n", letterCitation.Verbatim(citation));
         }
     }
 
@@ -801,7 +790,7 @@ namespace MedalMod
 
             if (comp.Biocoded && comp.CodedPawn != __instance.pawn)
             {
-                Messages.Message("MedalBiocodeReject".Translate(comp.CodedPawn.LabelShort), MessageTypeDefOf.RejectInput, false);
+                Messages.Message("ROCKET_MedalBiocodeReject".Translate(comp.CodedPawn.LabelShort), MessageTypeDefOf.RejectInput, false);
                 return false;
             }
 
@@ -812,7 +801,7 @@ namespace MedalMod
                 var cleanLabel = GenLabel.ThingLabel(medal.def, medal.Stuff, 1);
                 Log.Message(MedalMessages.Join("[MedalMod] Biocoded ", cleanLabel, " to ", pawn.LabelShort));
                 Messages.Message(
-                    MedalMessages.Join(pawn.NameShortColored.RawText, " has been awarded the ", medal.MedalLabel),
+                    "ROCKET_MessageMedalAwarded".Translate(pawn.NameShortColored, medal.MedalLabel).Resolve(),
                     pawn,
                     MessageTypeDefOf.PositiveEvent);
                 if (pawn.needs is { mood: not null })

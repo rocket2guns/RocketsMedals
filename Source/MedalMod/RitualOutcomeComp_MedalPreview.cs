@@ -7,6 +7,10 @@ using Verse;
 
 public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
 {
+    private static KeyedText _unavailableDesc = new("ROCKET_QualityMedalUnavailable");
+    private static KeyedText _citationWritten = new("ROCKET_QualityMedalCitationWritten");
+    private static KeyedText _noCitation = new("ROCKET_QualityMedalNoCitation");
+
     public override bool Applies(LordJob_Ritual ritual) =>
         ritual?.selectedTarget.Thing is RocketMedal;
 
@@ -17,7 +21,7 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
     public override string GetDesc(LordJob_Ritual ritual = null, RitualOutcomeComp_Data data = null)
     {
         if (ritual?.selectedTarget.Thing is not RocketMedal medal)
-            return "Medal details unavailable.";
+            return _unavailableDesc.Get();
         return medal.MedalLabel;
     }
 
@@ -33,7 +37,7 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
         return new QualityFactor
         {
             label = medal.MedalLabel,
-            count = !medal.citation.NullOrEmpty() ? "Citation written" : "No citation",
+            count = !medal.citation.NullOrEmpty() ? _citationWritten.Get() : _noCitation.Get(),
             qualityChange = "",
             quality = 0f,
             positive = true,
@@ -47,6 +51,10 @@ public class RitualOutcomeComp_MedalPreview : RitualOutcomeComp
 
 public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 {
+    private static KeyedText _attendanceDesc = new("ROCKET_QualityAttendanceDesc");
+    private static KeyedText _attendanceLabel = new("ROCKET_QualityAttendance");
+    private static KeyedText _attendanceTip = new("ROCKET_QualityAttendanceTip");
+
     private int _attendees = -1;
     private int _total = -1;
     private string _count;
@@ -67,7 +75,7 @@ public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 
     public override string GetDesc(LordJob_Ritual ritual = null, RitualOutcomeComp_Data data = null)
     {
-        return "Ceremony attendance";
+        return _attendanceDesc.Get();
     }
 
     public override QualityFactor GetQualityFactor(
@@ -102,13 +110,13 @@ public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 
         return new QualityFactor
         {
-            label = "Attendance",
+            label = _attendanceLabel.Get(),
             count = _count,
             qualityChange = _qualityChange,
             quality = contribution,
             positive = ratio >= 0.25f,
             present = true,
-            toolTip = "Up to 40% of ceremony quality. More colonists means a more meaningful ceremony.",
+            toolTip = _attendanceTip.Get(),
             priority = 50f
         };
     }
@@ -116,7 +124,14 @@ public class RitualOutcomeComp_CeremonyAttendance : RitualOutcomeComp
 
 public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
 {
+    private static KeyedText _venueDesc = new("ROCKET_QualityVenueDesc");
+    private static KeyedText _venueLabel = new("ROCKET_QualityVenue");
+    private static KeyedText _venueTip = new("ROCKET_QualityVenueTip");
+    private static KeyedText _outdoorsLabel = new("ROCKET_QualityVenueOutdoors");
+
     private float _impressiveness;
+    // Language staleness is keyed on the translated string: a LoadedLanguage field here would be walked by def-injection tooling.
+    private string _outdoors;
     private string _roomLabel;
     private string _qualityChange;
 
@@ -133,7 +148,7 @@ public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
 
     public override string GetDesc(LordJob_Ritual ritual = null, RitualOutcomeComp_Data data = null)
     {
-        return "Ceremony venue";
+        return _venueDesc.Get();
     }
 
     public override QualityFactor GetQualityFactor(
@@ -147,13 +162,15 @@ public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
         var roomScore = Mathf.Clamp01(impressiveness / 170f);
         var contribution = roomScore * 0.4f;
 
-        if (_roomLabel == null || !_impressiveness.Equals(impressiveness))
+        var outdoors = _outdoorsLabel.Get();
+        if (_roomLabel == null || !_impressiveness.Equals(impressiveness) || !ReferenceEquals(_outdoors, outdoors))
         {
             _impressiveness = impressiveness;
+            _outdoors = outdoors;
             var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
             if (impressiveness <= 0f)
             {
-                _roomLabel = "Outdoors";
+                _roomLabel = outdoors;
             }
             else
             {
@@ -168,13 +185,13 @@ public class RitualOutcomeComp_CeremonyRoom : RitualOutcomeComp
 
         return new QualityFactor
         {
-            label = "Venue",
+            label = _venueLabel.Get(),
             count = _roomLabel,
             qualityChange = _qualityChange,
             quality = contribution,
             positive = impressiveness >= 25f,
             present = true,
-            toolTip = "Up to 40% of ceremony quality. Hold the ceremony in an impressive room for a better outcome.",
+            toolTip = _venueTip.Get(),
             priority = 40f
         };
     }
@@ -206,9 +223,15 @@ public static class PatchDrawMedalInRitual
 
 public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
 {
-    private const string CitationTooltipTail = "\"\n\n20% of ceremony quality. The citation adds weight and meaning to the award.";
+    private static KeyedText _citationDesc = new("ROCKET_QualityCitationDesc");
+    private static KeyedText _citationLabel = new("ROCKET_QualityCitation");
+    private static KeyedText _writtenCount = new("ROCKET_QualityCitationWritten");
+    private static KeyedText _noneCount = new("ROCKET_QualityCitationNone");
+    private static KeyedText _missingTip = new("ROCKET_QualityCitationMissingTip");
+    private static KeyedText _writtenTip = new("ROCKET_QualityCitationTip");
 
     private string _tooltipCitation;
+    private string _tooltipTemplate;
     private string _tooltip;
 
     public override bool Applies(LordJob_Ritual ritual) =>
@@ -224,19 +247,16 @@ public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
 
     public override string GetDesc(LordJob_Ritual ritual = null, RitualOutcomeComp_Data data = null)
     {
-        return "Citation";
+        return _citationDesc.Get();
     }
 
     private string CitationTooltip(string citation)
     {
-        if (_tooltip != null && ReferenceEquals(_tooltipCitation, citation)) return _tooltip;
+        var template = _writtenTip.Get();
+        if (_tooltip != null && ReferenceEquals(_tooltipCitation, citation) && ReferenceEquals(_tooltipTemplate, template)) return _tooltip;
         _tooltipCitation = citation;
-        var length = citation.Length + CitationTooltipTail.Length + 1;
-        var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
-        sb.Append('"');
-        sb.Append(citation);
-        sb.Append(CitationTooltipTail);
-        _tooltip = sb.ToString();
+        _tooltipTemplate = template;
+        _tooltip = _writtenTip.Verbatim(citation);
         return _tooltip;
     }
 
@@ -253,15 +273,15 @@ public class RitualOutcomeComp_CeremonyCitation : RitualOutcomeComp
 
         return new QualityFactor
         {
-            label = "Citation",
-            count = hasCitation ? "Written" : "None",
+            label = _citationLabel.Get(),
+            count = hasCitation ? _writtenCount.Get() : _noneCount.Get(),
             qualityChange = hasCitation ? "+20%" : "+0%",
             quality = hasCitation ? 0.2f : 0f,
             positive = hasCitation,
             present = true,
             toolTip = hasCitation
                 ? CitationTooltip(medal.citation)
-                : "No citation written. You will be prompted during the ceremony, or write one before the ceremony for 20% bonus to ceremony quality.",
+                : _missingTip.Get(),
             priority = 30f
         };
     }

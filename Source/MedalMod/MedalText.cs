@@ -8,19 +8,56 @@ using Verse;
 
 namespace MedalMod;
 
-/// <summary>Memoised honor labels; the honor value is the whole input, so entries never go stale.</summary>
+/// <summary>An argument-free translation for per-frame UI, re-resolved when the active language changes; hold it in a non-readonly field.</summary>
+public struct KeyedText
+{
+    private readonly string _key;
+    private LoadedLanguage _language;
+    private string _text;
+
+    public KeyedText(string key) => _key = key;
+
+    public string Get()
+    {
+        var language = LanguageDatabase.activeLanguage;
+        if (_text != null && ReferenceEquals(_language, language)) return _text;
+        _language = language;
+        _text = _key.Translate();
+        return _text;
+    }
+
+    /// <summary>Fills this "{0}" template with player-authored text untouched; Translate(args) would re-capitalise and re-space it.</summary>
+    public string Verbatim(string value)
+    {
+        var template = Get();
+        var index = template.IndexOf("{0}", StringComparison.Ordinal);
+        if (index < 0) return template;
+        var length = template.Length + (value?.Length ?? 0);
+        var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
+        sb.Append(template.AsSpan(0, index));
+        sb.Append(value);
+        sb.Append(template.AsSpan(index + 3));
+        return sb.ToString();
+    }
+}
+
+/// <summary>Memoised honor labels keyed by the honor value; the translated labels are dropped when the active language changes.</summary>
 public static class HonorText
 {
     private static readonly Dictionary<int, string> Labels = new();
     private static readonly Dictionary<int, string> Deltas = new();
+    private static LoadedLanguage _labelsLanguage;
 
     public static string Label(int honor)
     {
+        var language = LanguageDatabase.activeLanguage;
+        if (!ReferenceEquals(_labelsLanguage, language))
+        {
+            _labelsLanguage = language;
+            Labels.Clear();
+        }
         if (Labels.TryGetValue(honor, out var text)) return text;
-        var sb = new SpanBuilder(stackalloc char[CharBuffer._128]);
-        sb.Append("honor +");
-        sb.Append(honor);
-        text = sb.ToString();
+        text = "ROCKET_HonorLabel".Translate(honor);
         Labels.Add(honor, text);
         return text;
     }
@@ -115,6 +152,7 @@ public sealed class MedalDefText
     private TraitKey[] _addKeys = [];
     private bool _traitsBuilt;
     private int _traitsVersion;
+    private LoadedLanguage _traitsLanguage;
     private TaggedString[] _traitRemoveLines = [];
     private TaggedString[] _traitAddLines = [];
 
@@ -236,27 +274,21 @@ public sealed class MedalDefText
             sb.Append(Environment.NewLine);
         }
 
-        var ext = dynamicTraits ? _def.GetModExtension<MedalExtension>() : null;
-        if (ext != null)
+        if (dynamicTraits)
         {
-            AppendTraitLines(ref sb, "May remove ", ext.removesTraits);
-            AppendTraitLines(ref sb, "May grant ", ext.addsTraits);
+            AppendTraitLines(ref sb, _traitRemoveLines);
+            AppendTraitLines(ref sb, _traitAddLines);
         }
 
         _tooltip = sb.ToString().TrimEnd();
         return _tooltip;
     }
 
-    private static void AppendTraitLines(ref SpanBuilder sb, string prefix, List<MedalDynamicTrait> entries)
+    private static void AppendTraitLines(ref SpanBuilder sb, TaggedString[] lines)
     {
-        if (entries == null) return;
-        for (var i = 0; i < entries.Count; i++)
+        for (var i = 0; i < lines.Length; i++)
         {
-            sb.Append(prefix);
-            sb.Append(entries[i].Label.CapitalizeFirst());
-            sb.Append(" (");
-            sb.Append(entries[i].chance.ToStringPercent());
-            sb.Append(')');
+            sb.Append(lines[i].ToString());
             sb.Append(Environment.NewLine);
         }
     }
@@ -323,9 +355,11 @@ public sealed class MedalDefText
         var ext = _def.GetModExtension<MedalExtension>();
         var removes = ext?.removesTraits;
         var adds = ext?.addsTraits;
-        if (_traitsBuilt && TraitsMatch(removes, _removeKeys) && TraitsMatch(adds, _addKeys)) return;
+        var language = LanguageDatabase.activeLanguage;
+        if (_traitsBuilt && ReferenceEquals(_traitsLanguage, language) && TraitsMatch(removes, _removeKeys) && TraitsMatch(adds, _addKeys)) return;
 
         _traitsBuilt = true;
+        _traitsLanguage = language;
         _traitsVersion++;
         _removeKeys = Snapshot(removes);
         _addKeys = Snapshot(adds);
@@ -380,6 +414,7 @@ public sealed class MedalStrings
     private string _awardInfoPresenter;
     private int _awardInfoTick;
     private PlanetTile _awardInfoTile;
+    private LoadedLanguage _awardInfoLanguage;
     private DateCache _awardInfoDate;
 
     private string _inspect;
@@ -390,15 +425,22 @@ public sealed class MedalStrings
     private PlanetTile _inspectTile;
     private int _inspectQuality;
     private string _inspectCitation;
+    private LoadedLanguage _inspectLanguage;
     private DateCache _inspectDate;
 
     private PawnLineCache _awardedTo;
     private PawnLineCache _presentedBy;
 
+    private TaggedLine _recordedPresenter;
+    private string _recordedPresenterName;
+    private bool _recordedPresenterDead;
+    private LoadedLanguage _recordedPresenterLanguage;
+
     private string _dateLine;
     private int _dateLineTick;
     private PlanetTile _dateLineTile;
     private int _dateLineQuality;
+    private LoadedLanguage _dateLineLanguage;
 
     private TaggedLine _wornFor;
     private int _wornForDays = int.MinValue;
@@ -438,31 +480,26 @@ public sealed class MedalStrings
     {
         get
         {
-            var presenter = _medal.awardedBy?.LabelShort;
+            var presenter = _medal.PresenterLabelShort;
             var tick = _medal.awardedTick;
             PlanetTile tile = default;
             if (tick >= 0) tile = Find.CurrentMap.Tile;
-            if (_awardInfo != null && _awardInfoPresenter == presenter && _awardInfoTick == tick && _awardInfoTile == tile)
+            var language = LanguageDatabase.activeLanguage;
+            if (_awardInfo != null && _awardInfoPresenter == presenter && _awardInfoTick == tick && _awardInfoTile == tile && ReferenceEquals(_awardInfoLanguage, language))
                 return _awardInfo;
 
             _awardInfoPresenter = presenter;
             _awardInfoTick = tick;
             _awardInfoTile = tile;
+            _awardInfoLanguage = language;
 
             var date = tick >= 0 ? _awardInfoDate.Get(tick, tile) : null;
-            var length = (presenter?.Length ?? 0) + (date?.Length ?? 0) + 32;
-            var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
-            if (presenter != null)
-            {
-                sb.Append("Presented by ");
-                sb.Append(presenter);
-            }
-            if (date != null)
-            {
-                if (!sb.IsEmpty) sb.Append(" on ");
-                sb.Append(date);
-            }
-            _awardInfo = sb.ToString();
+            if (presenter != null && date != null)
+                _awardInfo = "ROCKET_MedalPresentedByOn".Translate(presenter, date).ToString();
+            else if (presenter != null)
+                _awardInfo = "ROCKET_MedalPresentedBy".Translate(presenter).ToString();
+            else
+                _awardInfo = date ?? "";
             return _awardInfo;
         }
     }
@@ -470,12 +507,13 @@ public sealed class MedalStrings
     public string InspectString(string baseText)
     {
         var coded = _medal.BiocodeComp is { Biocoded: true, CodedPawn: not null } comp ? comp.CodedPawn.LabelShort : null;
-        var presenter = _medal.awardedBy?.LabelShort;
+        var presenter = _medal.PresenterLabelShort;
         var tick = _medal.awardedTick;
         PlanetTile tile = default;
         if (tick >= 0) tile = _medal.Wearer?.Map?.Tile ?? Find.CurrentMap?.Tile ?? 0;
         var quality = _medal.ceremonyQuality;
         var citation = _medal.citation;
+        var language = LanguageDatabase.activeLanguage;
 
         if (_inspect != null
             && _inspectBase == baseText
@@ -484,7 +522,8 @@ public sealed class MedalStrings
             && _inspectTick == tick
             && _inspectTile == tile
             && _inspectQuality == quality
-            && ReferenceEquals(_inspectCitation, citation))
+            && ReferenceEquals(_inspectCitation, citation)
+            && ReferenceEquals(_inspectLanguage, language))
             return _inspect;
 
         _inspectBase = baseText;
@@ -494,6 +533,7 @@ public sealed class MedalStrings
         _inspectTile = tile;
         _inspectQuality = quality;
         _inspectCitation = citation;
+        _inspectLanguage = language;
 
         var date = tick >= 0 ? _inspectDate.Get(tick, tile) : null;
         var length = (baseText?.Length ?? 0) + (coded?.Length ?? 0) + (presenter?.Length ?? 0) + (date?.Length ?? 0) + (citation?.Length ?? 0) + 128;
@@ -503,29 +543,25 @@ public sealed class MedalStrings
         if (coded != null)
         {
             if (!sb.IsEmpty) sb.Append(Environment.NewLine);
-            sb.Append("Awarded to: ");
-            sb.Append(coded);
+            sb.Append("ROCKET_InspectAwardedTo".Translate(coded).ToString());
         }
 
         if (presenter != null)
         {
             if (!sb.IsEmpty) sb.Append(Environment.NewLine);
-            sb.Append("Presented by: ");
-            sb.Append(presenter);
+            sb.Append("ROCKET_InspectPresentedBy".Translate(presenter).ToString());
         }
 
         if (date != null)
         {
             if (!sb.IsEmpty) sb.Append(Environment.NewLine);
-            sb.Append("Awarded: ");
-            sb.Append(date);
+            sb.Append("ROCKET_InspectAwardedDate".Translate(date).ToString());
         }
 
         if (quality >= 0)
         {
             if (!sb.IsEmpty) sb.Append(Environment.NewLine);
-            sb.Append("Ceremony: ");
-            sb.Append(CeremonyQuality.GetQualityLabel(quality).CapitalizeFirst());
+            sb.Append("ROCKET_InspectCeremony".Translate(CeremonyQuality.GetQualityLabel(quality).CapitalizeFirst()).ToString());
         }
 
         if (!citation.NullOrEmpty())
@@ -547,8 +583,10 @@ public sealed class MedalStrings
         return ref _awardedTo.Line;
     }
 
-    public ref readonly TaggedLine PresentedByLine(Pawn pawn)
+    public ref readonly TaggedLine PresentedByLine()
     {
+        var pawn = _medal.awardedBy;
+        if (pawn == null) return ref RecordedPresenterLine();
         if (_presentedBy.Stale(pawn))
         {
             var presenterName = pawn.Dead
@@ -559,6 +597,22 @@ public sealed class MedalStrings
         return ref _presentedBy.Line;
     }
 
+    private ref readonly TaggedLine RecordedPresenterLine()
+    {
+        var name = _medal.awardedByName;
+        var dead = _medal.awardedByDead;
+        var language = LanguageDatabase.activeLanguage;
+        if (_recordedPresenter.Plain != null && ReferenceEquals(_recordedPresenterName, name) && _recordedPresenterDead == dead && ReferenceEquals(_recordedPresenterLanguage, language))
+            return ref _recordedPresenter;
+
+        _recordedPresenterName = name;
+        _recordedPresenterDead = dead;
+        _recordedPresenterLanguage = language;
+        var presenterName = dead ? "ROCKET_PawnDeceased".Translate(name).ToString() : name;
+        _recordedPresenter.Set("ROCKET_MedalPresentedBy".Translate(presenterName));
+        return ref _recordedPresenter;
+    }
+
     public string DateLine
     {
         get
@@ -566,12 +620,14 @@ public sealed class MedalStrings
             var tick = _medal.awardedTick;
             var quality = _medal.ceremonyQuality;
             PlanetTile tile = _medal.Wearer?.Map?.Tile ?? _medal.MapHeld?.Tile ?? Find.CurrentMap?.Tile ?? 0;
-            if (_dateLine != null && _dateLineTick == tick && _dateLineTile == tile && _dateLineQuality == quality)
+            var language = LanguageDatabase.activeLanguage;
+            if (_dateLine != null && _dateLineTick == tick && _dateLineTile == tile && _dateLineQuality == quality && ReferenceEquals(_dateLineLanguage, language))
                 return _dateLine;
 
             _dateLineTick = tick;
             _dateLineTile = tile;
             _dateLineQuality = quality;
+            _dateLineLanguage = language;
 
             var date = GenDate.DateFullStringAt(GenDate.TickGameToAbs(tick), Find.WorldGrid.LongLatOf(tile));
             if (quality < 0)

@@ -67,7 +67,7 @@ namespace MedalMod
             }
         }
 
-        private bool HasAwardInfo(RocketMedal medal) => medal.awardedBy != null || medal.awardedTick >= 0;
+        private bool HasAwardInfo(RocketMedal medal) => medal.HasPresenter || medal.awardedTick >= 0;
 
         private bool HasMedals(Pawn pawn)
         {

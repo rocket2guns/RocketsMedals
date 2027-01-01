@@ -50,11 +50,11 @@ public class ITab_MedalRecord : ITab
             curY += awardHeight + 4f;
         }
 
-        if (medal.awardedBy != null)
+        if (medal.HasPresenter)
         {
             Text.Font = GameFont.Tiny;
             GUI.color = MutedColor;
-            ref readonly var presenterLine = ref strings.PresentedByLine(medal.awardedBy);
+            ref readonly var presenterLine = ref strings.PresentedByLine();
             var presenterHeight = Text.CalcHeight(presenterLine.Plain, rect.width);
             Widgets.Label(new Rect(rect.x, curY, rect.width, presenterHeight), presenterLine.Tagged);
             curY += presenterHeight + 4f;

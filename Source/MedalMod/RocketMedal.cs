@@ -7,8 +7,11 @@ namespace MedalMod
 {
     public class RocketMedal : Apparel
     {
+        private static KeyedText _ideologyRequired = new("ROCKET_DisabledRequiresIdeology");
+
         public CompBiocodable BiocodeComp => field ??= this.GetComp<CompBiocodable>();
         private Pawn _cachedPawn;
+        private LoadedLanguage _cachedLanguage;
         private Command_Action _ceremonyGizmo;
         private Command_Action _citationGizmo;
 
@@ -20,14 +23,32 @@ namespace MedalMod
         public bool isLocked = true;
         public Pawn awardedBy;
         public int awardedTick = -1;
+        /// <summary>Outlives the awarder, whom the game discards some time after death or departure.</summary>
+        public string awardedByName;
+        public bool awardedByDead;
+
+        public bool HasPresenter => awardedBy != null || awardedByName != null;
+        public string PresenterLabelShort => awardedBy != null ? awardedBy.LabelShort : awardedByName;
 
         public override void ExposeData()
         {
+            if (Scribe.mode is LoadSaveMode.Saving && awardedBy != null) RecordAwarder();
             base.ExposeData();
             Scribe_Values.Look(ref citation, "citation");
             Scribe_Values.Look(ref isLocked, "isLocked", true);
             Scribe_Values.Look(ref ceremonyQuality, "ceremonyQuality", -1);
+            Scribe_Values.Look(ref awardedTick, "awardedTick", -1);
+            Scribe_Values.Look(ref awardedByName, "awardedByName");
+            Scribe_Values.Look(ref awardedByDead, "awardedByDead");
             Scribe_References.Look(ref awardedBy, "awardedBy", true);
+        }
+
+        private void RecordAwarder()
+        {
+            awardedByName = awardedBy.Name?.ToStringFull ?? awardedBy.LabelShort;
+            awardedByDead = awardedBy.Dead;
+            // A reference to a discarded pawn can never load, and the game warns about it on every save.
+            if (awardedBy.Discarded) awardedBy = null;
         }
 
         private void OpenCitationDialog()
@@ -40,9 +61,11 @@ namespace MedalMod
             get
             {
                 if (BiocodeComp is not { Biocoded: true, CodedPawn: not null }) return base.LabelNoCount;
-                if (field != null && _cachedPawn == BiocodeComp.CodedPawn) return field;
+                var language = LanguageDatabase.activeLanguage;
+                if (field != null && _cachedPawn == BiocodeComp.CodedPawn && ReferenceEquals(_cachedLanguage, language)) return field;
 
                 _cachedPawn = BiocodeComp.CodedPawn;
+                _cachedLanguage = language;
 
                 var cleanLabel = GenLabel.ThingLabel(this.def, this.Stuff, 1);
                 if (AllComps != null)
@@ -53,13 +76,7 @@ namespace MedalMod
                         cleanLabel = comp.TransformLabel(cleanLabel);
                     }
                 }
-                var owner = _cachedPawn.LabelShort;
-                var length = (owner?.Length ?? 0) + (cleanLabel?.Length ?? 0) + 3;
-                var sb = new SpanBuilder(length < CharBuffer._2048 ? stackalloc char[CharBuffer._2048] : new char[length + 1]);
-                sb.Append(owner);
-                sb.Append("'s ");
-                sb.Append(cleanLabel);
-                field = sb.ToString();
+                field = "ROCKET_MedalOwnedLabel".Translate(_cachedPawn.LabelShort, cleanLabel).ToString();
                 return field;
             }
         } = null;
@@ -76,7 +93,7 @@ namespace MedalMod
             _ceremonyGizmo.disabledReason = null;
 
             if (!ModsConfig.IdeologyActive)
-                _ceremonyGizmo.Disable("Ideology DLC must be active to award medals.");
+                _ceremonyGizmo.Disable(_ideologyRequired.Get());
 
             if (BiocodeComp.Biocoded)
                 _ceremonyGizmo.Disable("ROCKET_DisabledAlreadyAwarded".Translate());
