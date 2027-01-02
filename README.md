@@ -75,7 +75,7 @@ The whole rendering pass can be turned off with **Draw Medals on Pawns** if you 
 ### UI surfaces
 
 - **Medals main button**: a small minimized button at the top of the screen opens the **Medal Catalog**, listing every medal def in the game (including modded ones). Locked entries show greyscale icons with the missing research project; unlocked entries show the stat offsets and dynamic-trait chances.
-- **Medals ITab**: a new tab on every colonist (and on human corpses) lists all medals they have been awarded, with icons, presenter, date, ceremony quality, and citation. Lock state is toggleable here.
+- **Medals ITab**: a tab on every humanlike pawn wearing medals (and on their corpses) lists all medals they have been awarded, with icons, presenter, date, ceremony quality, and citation. Lock state is toggleable here. When Rocket's Ranks or Rocket's Badges is also active, the three mods share one inspector tab called **Service**, and this list appears there as the Medals sub-tab.
 - **Medal Record ITab**: selecting a medal as a thing shows a card with the icon, name, presenter, date, ceremony quality, and citation.
 - **Inspect string**: the floating string under a medal shows the same award info.
 

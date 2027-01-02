@@ -1,50 +1,24 @@
-﻿using System;
-using System.Collections.Generic;
-using RimWorld;
+﻿using RimWorld;
 using UnityEngine;
 using Verse;
 
 namespace MedalMod
 {
-    [StaticConstructorOnStartup]
-    public static class InjectMedalTab
-    {
-        static InjectMedalTab()
-        {
-            var tabType = typeof(ITab_PawnMedals);
-            var tabInstance = InspectTabManager.GetSharedInstance(tabType);
-            var humanDef = ThingDef.Named("Human");
-            var corpseDef = ThingDef.Named("Corpse_Human");
-            InjectIntoDef(humanDef, tabType, tabInstance);
-            InjectIntoDef(corpseDef, tabType, tabInstance);
-        }
-
-        private static void InjectIntoDef(ThingDef def, Type tabType, InspectTabBase tabInstance)
-        {
-            if (def == null) return;
-            if (def.inspectorTabs == null)
-                def.inspectorTabs = new List<Type>();
-            if (!def.inspectorTabs.Contains(tabType))
-                def.inspectorTabs.Add(tabType);
-            if (def.inspectorTabsResolved == null)
-                def.inspectorTabsResolved = new List<InspectTabBase>();
-            if (!def.inspectorTabsResolved.Contains(tabInstance))
-                def.inspectorTabsResolved.Add(tabInstance);
-        }
-    }
-
+    /// <summary>The medals a pawn wears. Alone it is the Medals tab, put on pawns by MedalStartup. Under the shared Service tab it is the Medals section: it reads only the selector and draws from (0,0) within its own size, so a host can show it by calling IsVisible and FillTab inside its own window.</summary>
     public class ITab_PawnMedals : ITab
     {
         private static readonly Color CitationColor = new(0.9f, 0.85f, 0.4f);
         private static readonly Color StatColor = new(0.5f, 0.8f, 0.5f);
 
         private Vector2 _scrollPosition;
+        private int _scrolledPawnId = -1;
         private const float MEDAL_ROW_HEIGHT = 90f;
         private const float ICON_SIZE = 80f;
         private const float PADDING = 10f;
         private const float TAB_WIDTH = 400f;
         private const float TAB_HEIGHT = 480f;
         private const float LOCK_BTN_SIZE = 24f;
+        private const float HEADING_HEIGHT = 30f;
 
         public ITab_PawnMedals()
         {
@@ -85,23 +59,54 @@ namespace MedalMod
             var pawn = SelPawnForGear;
             if (pawn == null) return;
 
-            var outerRect = new Rect(0f, 0f, size.x, size.y).ContractedBy(PADDING);
+            var font = Text.Font;
+            var anchor = Text.Anchor;
+            var color = GUI.color;
+            try
+            {
+                Text.Anchor = TextAnchor.UpperLeft;
+                GUI.color = Color.white;
+                DrawMedals(pawn);
+            }
+            finally
+            {
+                Text.Font = font;
+                Text.Anchor = anchor;
+                GUI.color = color;
+            }
+        }
 
-            var headerRect = new Rect(outerRect.x, outerRect.y, outerRect.width, 30f);
-            Text.Font = GameFont.Medium;
-            Widgets.Label(headerRect, "ROCKET_MedalsTab".Translate());
+        private void DrawMedals(Pawn pawn)
+        {
+            if (_scrolledPawnId != pawn.thingIDNumber)
+            {
+                _scrolledPawnId = pawn.thingIDNumber;
+                _scrollPosition = Vector2.zero;
+            }
+
+            var outerRect = new Rect(0f, 0f, size.x, size.y).ContractedBy(PADDING);
+            var listTop = outerRect.y;
+
+            // under the shared Service tab the host's sub-tab already says Medals, so the list takes the heading's place
+            if (ServiceTab.Mode is ServiceTabMode.Off)
+            {
+                var headerRect = new Rect(outerRect.x, outerRect.y, outerRect.width, HEADING_HEIGHT);
+                Text.Font = GameFont.Medium;
+                Widgets.Label(headerRect, "ROCKET_MedalsTab".Translate());
+                listTop = headerRect.yMax + PADDING;
+            }
             Text.Font = GameFont.Small;
 
             if (!HasMedals(pawn))
             {
-                var emptyRect = new Rect(outerRect.x, headerRect.yMax + PADDING, outerRect.width, 40f);
+                var emptyRect = new Rect(outerRect.x, listTop, outerRect.width, 40f);
                 GUI.color = Color.gray;
                 Widgets.Label(emptyRect, "ROCKET_NoMedals".Translate());
                 GUI.color = Color.white;
                 return;
             }
 
-            var listRect = new Rect(outerRect.x, headerRect.yMax + PADDING, outerRect.width, outerRect.height - 30f - PADDING);
+            var listRect = new Rect(outerRect.x, listTop, outerRect.width, outerRect.yMax - listTop);
             var scrollbarWidth = 16f;
             var viewWidth = listRect.width - scrollbarWidth;
 
@@ -112,13 +117,17 @@ namespace MedalMod
             var viewRect = new Rect(0f, 0f, viewWidth, totalHeight);
 
             Widgets.BeginScrollView(listRect, ref _scrollPosition, viewRect);
-
-            var curY = 0f;
-            foreach (var apparel in pawn.apparel.WornApparel)
-                if (apparel is RocketMedal medal)
-                    DrawMedalRow(viewWidth, ref curY, medal);
-
-            Widgets.EndScrollView();
+            try
+            {
+                var curY = 0f;
+                foreach (var apparel in pawn.apparel.WornApparel)
+                    if (apparel is RocketMedal medal)
+                        DrawMedalRow(viewWidth, ref curY, medal);
+            }
+            finally
+            {
+                Widgets.EndScrollView();
+            }
         }
 
         private float GetRowHeight(RocketMedal medal, float width)

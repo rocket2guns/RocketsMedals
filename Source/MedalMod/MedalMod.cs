@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using HarmonyLib;
 using RimWorld;
@@ -10,13 +12,22 @@ using Verse.Grammar;
 
 namespace MedalMod
 {
+    /// <summary>Startup reloads these, because a language change destroys every loaded mod texture.</summary>
     [StaticConstructorOnStartup]
     public static class MedalTextures
     {
-        public static readonly Texture2D CitationIcon = ContentFinder<Texture2D>.Get("UI/ButtonCitation");
-        public static readonly Texture2D LockedIcon = ContentFinder<Texture2D>.Get("UI/Locked");
-        public static readonly Texture2D UnlockedIcon = ContentFinder<Texture2D>.Get("UI/Unlocked");
-        public static readonly Texture2D HonorIcon = ContentFinder<Texture2D>.Get("UI/Icons/RoyalFavor");
+        public static Texture2D CitationIcon { get; private set; }
+        public static Texture2D LockedIcon { get; private set; }
+        public static Texture2D UnlockedIcon { get; private set; }
+        public static Texture2D HonorIcon { get; private set; }
+
+        internal static void Load()
+        {
+            CitationIcon = ContentFinder<Texture2D>.Get("UI/ButtonCitation");
+            LockedIcon = ContentFinder<Texture2D>.Get("UI/Locked");
+            UnlockedIcon = ContentFinder<Texture2D>.Get("UI/Unlocked");
+            HonorIcon = ContentFinder<Texture2D>.Get("UI/Icons/RoyalFavor");
+        }
     }
 
     public class MainButtonWorker_MedalCatalog : MainButtonWorker
@@ -55,10 +66,14 @@ namespace MedalMod
 
     public class MedalMod : Mod
     {
+        public const string HARMONY_ID = "com.rocket.medalmod";
+
         public static MedalModSettings Settings;
 
+        /// <summary>Runs on the loading thread before defs exist, so it only hooks startup and reads settings; patching anything else here can load textures off the main thread.</summary>
         public MedalMod(ModContentPack content) : base(content)
         {
+            MedalStartup.Hook();
             Settings = GetSettings<MedalModSettings>();
         }
 
@@ -596,6 +611,9 @@ namespace MedalMod
         // Resolved lazily so every social log entry costs a reference compare, not a defName string compare.
         private static InteractionDef _awardSpeechDef;
 
+        /// <summary>The cache holds a def instance, and a language change replaces every def.</summary>
+        internal static void DropDefCache() => _awardSpeechDef = null;
+
         public static MethodBase TargetMethod() => AccessTools.Method(typeof(PlayLogEntry_InteractionWithMany), "GenerateGrammarRequest");
 
         public static void Postfix(Verse.LogEntry __instance, ref GrammarRequest __result)
@@ -815,14 +833,121 @@ namespace MedalMod
         }
     }
 
-    [StaticConstructorOnStartup]
-    public static class MedalModInit
+    /// <summary>Redoes everything derived from defs after each StaticConstructorOnStartupUtility.CallAll, which ends every def build: at launch and after a language change. A static constructor would run only for the first.</summary>
+    public static class MedalStartup
     {
-        static MedalModInit()
+        private static Harmony harmony;
+        private static bool hooked;
+        private static bool patched;
+        private static int runs;
+
+        internal static void Hook()
         {
-            new Harmony("com.rocket.medalmod").PatchAll(typeof(MedalMod).Assembly);
-            Log.Message("[MedalMod] Harmony patches applied successfully.");
+            if (hooked) return;
+
+            hooked = true;
+            try
+            {
+                harmony ??= new Harmony(MedalMod.HARMONY_ID);
+                harmony.Patch(
+                    AccessTools.Method(typeof(StaticConstructorOnStartupUtility), nameof(StaticConstructorOnStartupUtility.CallAll)),
+                    postfix: new HarmonyMethod(typeof(MedalStartup), nameof(AfterCallAll)));
+            }
+            catch (Exception e)
+            {
+                LogFailure("hook StaticConstructorOnStartupUtility.CallAll, so it falls back to its safety net", e);
+            }
         }
+
+        public static void AfterCallAll() => Run();
+
+        /// <summary>Queued by StartupSafetyNet to run after the first CallAll.</summary>
+        internal static void RunIfMissed()
+        {
+            if (runs > 0) return;
+
+            Log.Warning("[MedalMod] The startup hook on StaticConstructorOnStartupUtility.CallAll did not fire, so startup ran late. After changing language, restart the game, or pawns lose their Medals tab and the mod's icons.");
+            Run();
+        }
+
+        private static void Run()
+        {
+            var watch = Stopwatch.StartNew();
+            Step("apply Harmony patches", ApplyPatches);
+            Step("arbitrate inspector tabs", ArbitrateTabs);
+            Step("load UI textures", MedalTextures.Load);
+            Step("drop caches built before this def build", DropStaleCaches);
+            runs++;
+            LogSummary(watch.ElapsedMilliseconds);
+        }
+
+        /// <summary>Each step is isolated so one failing does not stop the rest.</summary>
+        private static void Step(string name, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                LogFailure(name, e);
+            }
+        }
+
+        private static void ApplyPatches()
+        {
+            if (patched) return;
+
+            // a failed PatchAll is not retried: Harmony would apply the classes that had succeeded a second time
+            patched = true;
+            harmony ??= new Harmony(MedalMod.HARMONY_ID);
+            harmony.PatchAll(typeof(MedalStartup).Assembly);
+        }
+
+        /// <summary>Alone, the Medals tab goes on pawns. With the shared Service tab on, it comes off and is shown as a section of whichever mod hosts.</summary>
+        private static void ArbitrateTabs() =>
+            ServiceTab.SetOnHumanlikes(typeof(ITab_PawnMedals), ServiceTab.Arbitrate() is ServiceTabMode.Off);
+
+        private static void DropStaleCaches()
+        {
+            PatchSpeechGrammar.DropDefCache();
+            Dialog_MedalCatalog.DropGrayscaleCache();
+        }
+
+        private static void LogFailure(string step, Exception exception)
+        {
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._2048]);
+            sb.Append("[MedalMod] Startup failed to ");
+            sb.Append(step);
+            sb.Append(": ");
+            sb.Append(exception.ToString());
+            Log.Error(sb.ToString());
+        }
+
+        private static void LogSummary(long milliseconds)
+        {
+            var sb = new SpanBuilder(stackalloc char[CharBuffer._256]);
+            sb.Append("[MedalMod] Startup ");
+            sb.Append(runs);
+            sb.Append(": ");
+            sb.Append(ServiceTab.Mode switch
+            {
+                ServiceTabMode.Host => "Service tab hosted by this mod",
+                ServiceTabMode.Guest => "Service tab hosted by another mod",
+                _ => "own Medals tab"
+            });
+            sb.Append(", ");
+            sb.Append(milliseconds);
+            sb.Append(" ms.");
+            Log.Message(sb.ToString());
+        }
+    }
+
+    /// <summary>Its static constructor runs inside the first CallAll, so the check it queues runs just after the postfix should have.</summary>
+    [StaticConstructorOnStartup]
+    public static class StartupSafetyNet
+    {
+        static StartupSafetyNet() => LongEventHandler.ExecuteWhenFinished(MedalStartup.RunIfMissed);
     }
 
     [HarmonyPatch(typeof(PawnRenderNodeWorker), nameof(PawnRenderNodeWorker.CanDrawNow))]

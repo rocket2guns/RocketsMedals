@@ -483,7 +483,7 @@ public sealed class MedalStrings
             var presenter = _medal.PresenterLabelShort;
             var tick = _medal.awardedTick;
             PlanetTile tile = default;
-            if (tick >= 0) tile = Find.CurrentMap.Tile;
+            if (tick >= 0) tile = _medal.Wearer?.Map?.Tile ?? Find.CurrentMap?.Tile ?? 0;
             var language = LanguageDatabase.activeLanguage;
             if (_awardInfo != null && _awardInfoPresenter == presenter && _awardInfoTick == tick && _awardInfoTile == tile && ReferenceEquals(_awardInfoLanguage, language))
                 return _awardInfo;

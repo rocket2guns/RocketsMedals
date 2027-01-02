@@ -84,4 +84,9 @@
 	<ROCKET_SettingsWornMedalsHeader>Worn Medals</ROCKET_SettingsWornMedalsHeader>
 	<ROCKET_SettingWornSize>Worn size: {0}</ROCKET_SettingWornSize>
 	<ROCKET_SettingDisplayedMedals>Displayed medals: {0}</ROCKET_SettingDisplayedMedals>
+	<ROCKET_MedalService_Tab>Service</ROCKET_MedalService_Tab>
+	<ROCKET_MedalService_Promotions>Promotions</ROCKET_MedalService_Promotions>
+	<ROCKET_MedalService_Assignments>Assignments</ROCKET_MedalService_Assignments>
+	<ROCKET_MedalService_Medals>Medals</ROCKET_MedalService_Medals>
+	<ROCKET_MedalService_Settings>Settings</ROCKET_MedalService_Settings>
 </LanguageData>

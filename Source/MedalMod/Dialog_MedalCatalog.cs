@@ -18,7 +18,7 @@ public class Dialog_MedalCatalog : Window
     /// <summary>Locked defs and their tooltip, snapshotted when the dialog opens.</summary>
     private readonly Dictionary<ThingDef, TaggedString> _lockedTips = new();
 
-    // Defs and their textures are stable for the session, so this outlives the dialog.
+    // Def icons are stable between def builds, so this outlives the dialog; startup drops it.
     private static readonly Dictionary<Texture, Texture2D> _grayscaleCache = new();
 
     private const float ICON_SIZE = 64f;
@@ -89,6 +89,14 @@ public class Dialog_MedalCatalog : Window
             return "ROCKET_MedalLockedResearch".Translate(sb.ToString());
         }
         return null;
+    }
+
+    /// <summary>The cache is keyed on def icons, and a language change destroys and reloads every mod texture.</summary>
+    internal static void DropGrayscaleCache()
+    {
+        foreach (var gray in _grayscaleCache.Values)
+            if (gray != null) UnityEngine.Object.Destroy(gray);
+        _grayscaleCache.Clear();
     }
 
     private static Texture2D GetGrayscale(Texture src)
